@@ -1,0 +1,73 @@
+# Hookitect
+
+Build crochet patterns visually. Drag stitches, rounds, row counts, gauge and yarn onto a live 3D workspace, then get the written pattern.
+
+It is a static site with no build step, no accounts and no server. Designs are saved in the browser and shared as codes. It installs as an app on phones, tablets and computers, and works offline.
+
+## Put it on GitHub Pages
+
+1. Create a GitHub repository and push this folder to its `main` branch.
+2. In the repository, open **Settings > Pages** and set **Source** to **GitHub Actions**.
+3. Run the **Deploy to GitHub Pages** workflow, or push again.
+
+The workflow runs the tests, then fills in the site's public address so link previews show the picture. "Deploy from a branch" also works, but previews on some apps will then have no picture.
+
+## Run it on your computer
+
+Browsers won't load modules from `file://`, so use any static server, for example `npx serve`, or `python -m http.server`.
+
+Tests need Node 22 or later and nothing else:
+
+    node --test tests/engine.test.mjs
+
+## What it does
+
+- **Guided** mode has the basic stitches, tips and one-click fixes when stitch counts don't add up.
+- **Studio** mode adds post stitches, shells, clusters and more, exact part positions, and typed shorthand.
+- **Custom stitches** are combined from other stitches, with a 3D preview and written instructions.
+- **Patterns** come in US or UK terms with materials, yarn estimate, size, special stitches and assembly. Copy, print, or download as a web page or Markdown.
+- **Charts** show the same design in stitch symbols, saved as SVG.
+- **Sharing** works by link, by code, or by a picture with the design stored inside it.
+
+## Install it as an app
+
+Installing needs the published `https` address (or `localhost`).
+
+- **Android, Windows, ChromeOS, Mac with Chrome or Edge:** press the install button (down arrow) in the top bar.
+- **iPhone and iPad:** open the site in Safari, tap Share, then **Add to Home Screen**. The install button shows these steps. The installed app keeps its own designs, so move existing ones over with a share code.
+
+After the first visit the whole app works offline. When you publish a change, people see "A new version is ready" and choose when to update. This relies on the version stamp added by the GitHub Actions workflow. If you deploy from a branch instead, the app loads from the network first and uses the saved copy only when offline.
+
+If you add or rename a file, update the list at the top of `sw.js`. The tests fail if it is out of step.
+
+## Shorthand
+
+| Type | Meaning |
+| --- | --- |
+| `5 sc` or `sc 5` | Five single crochet |
+| `sc *` | Single crochet to the end of the round |
+| `[5 sc, inc] x6` | Work the bracket six times |
+| `[5 sc, inc] *` | Work the bracket to the end of the round |
+| `bob@B` | A bobble in the second yarn color |
+
+## Files
+
+| File | Job |
+| --- | --- |
+| `js/stitches.js` | Stitch definitions, custom stitches, yarn weights |
+| `js/engine.js` | Stitch counts and 3D shape. No browser code |
+| `js/pattern.js` | Written pattern and structured data |
+| `js/codec.js` | Design model, validation, share codes |
+| `js/view3d.js` | three.js stage |
+| `js/backdrop.js` | Studio backdrop for the page and pictures |
+| `js/chart.js` | Symbol charts |
+| `js/app.js` | The interface |
+| `js/pwa.js`, `sw.js` | Installing, updates and offline use |
+
+## Good to know
+
+The 3D shape, sizes and yarn amounts are calculated estimates. Make a swatch and test a pattern before you publish it.
+
+A design holds up to 24,000 stitches in 3D.
+
+three.js is included under the MIT license (`vendor/THREE-LICENSE.txt`). Gabarito and Figtree are included under the SIL Open Font License (`fonts/OFL.txt`).

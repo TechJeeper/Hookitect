@@ -1,1 +1,58 @@
-
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Hookitect: build crochet patterns in 3D</title>
+<meta name="description" content="Drag stitches, rounds and yarn onto a 3D workspace, watch your design take shape, and get a written crochet pattern. Free, no account needed.">
+<meta name="keywords" content="crochet pattern maker, crochet designer, amigurumi generator, crochet chart, stitch builder, 3D crochet">
+<meta name="application-name" content="Hookitect">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#241a29" media="(prefers-color-scheme: dark)">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Hookitect">
+<meta name="format-detection" content="telephone=no">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Hookitect">
+<meta property="og:title" content="Hookitect: build crochet patterns in 3D">
+<meta property="og:description" content="Drag stitches, rounds and yarn onto a 3D workspace, then get the written pattern. Free, no account needed.">
+<meta property="og:image" content="icons/share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A 3D crocheted toadstool beside the Hookitect name">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Hookitect: build crochet patterns in 3D">
+<meta name="twitter:description" content="Drag stitches, rounds and yarn onto a 3D workspace, then get the written pattern.">
+<meta name="twitter:image" content="icons/share.png">
+<!-- site-url -->
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"Hookitect","applicationCategory":"DesignApplication","operatingSystem":"Any","browserRequirements":"Requires WebGL","description":"A visual crochet pattern builder with a live 3D view.","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"featureList":["Drag and drop stitches","Live 3D preview","Custom stitches","Written pattern generator","Stitch charts","Share codes"]}</script>
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="css/app.css">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
+<link rel="modulepreload" href="vendor/three.core.js"><link rel="modulepreload" href="vendor/three.module.js">
+</head>
+<body>
+<header class="top">
+  <h1 class="logo"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M8 29V12a8 8 0 0 1 16 0c0 4-5 6-7 3" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Hookitect</span></h1>
+  <input id="title" aria-label="Design title" maxlength="80" spellcheck="false">
+  <div class="tools"><button id="undo" class="icon" title="Undo (Ctrl+Z)" aria-label="Undo"></button><button id="redo" class="icon" title="Redo (Ctrl+Y)" aria-label="Redo"></button></div>
+  <div class="seg" role="group" aria-label="Workspace mode"><button id="m-guided">Guided</button><button id="m-studio">Studio</button></div>
+  <nav><button id="b-install" class="icon" title="Install as an app" aria-label="Install as an app" hidden></button><button id="b-open">Designs</button><button id="b-details">Details</button><button id="b-share">Share</button><button id="b-pattern" class="primary" aria-label="Get pattern"><span class="lg">Get pattern</span><span class="sm">Pattern</span></button></nav>
+</header>
+<main>
+  <section class="panel palette" aria-label="Building blocks"><div class="tabs" role="tablist" id="ptabs"></div><div id="pbody" class="pbody"></div></section>
+  <section class="stage" aria-label="3D workspace">
+    <div id="canvas"></div><div id="chart" hidden></div>
+    <div class="bar" id="stagebar"></div>
+    <p id="drophint" hidden></p>
+    <div class="play"><button id="play" class="icon" aria-label="Play stitch by stitch"></button><input type="range" id="scrub" min="0" max="100" aria-label="Build progress"><output id="playlabel"></output></div>
+  </section>
+  <section class="panel build" aria-label="Rows"><div class="parts" id="parts"></div><div id="coach"></div><div id="rows" class="rows"></div></section>
+</main>
+<div id="toast" role="status" aria-live="polite"></div>
+<noscript><p style="padding:24px;background:#fff">Hookitect needs JavaScript to draw your design.</p></noscript>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

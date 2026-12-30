@@ -1,0 +1,104 @@
+// Stitch vocabulary. Every stitch says how many stitches of the previous row it
+// uses (`use`) and what it leaves behind for the next one (`out`, a list of bases).
+
+// Bases are the primitive shapes we can draw. h = height in sc rows, yarn = length in stitch widths.
+export const BASES = {
+  ch: { h: 0.4, yarn: 3.5, open: true }, slst: { h: 0.4, yarn: 3.5 },
+  sc: { h: 1, yarn: 6.7 }, blo: { h: 1, yarn: 6.7 }, flo: { h: 1, yarn: 6.7 },
+  hdc: { h: 1.5, yarn: 9 }, dc: { h: 2, yarn: 12 }, tr: { h: 3, yarn: 16 }, dtr: { h: 4, yarn: 20 },
+  fp: { h: 2, yarn: 13 }, bp: { h: 2, yarn: 13 },
+  bobble: { h: 1.25, yarn: 40 }, puff: { h: 1.2, yarn: 26 }, popcorn: { h: 1.25, yarn: 46 },
+  loop: { h: 1, yarn: 14 }, picot: { h: 1, yarn: 10 },
+};
+
+const S = (id, name, uk, ukAbbr, use, out, level, how, extra = {}) =>
+  ({ id, abbr: id, name, uk, ukAbbr, use, out, level, how, h: Math.max(0, ...out.map(b => BASES[b].h)), ...extra });
+
+export const STITCHES = [
+  S('ch', 'Chain', 'Chain', 'ch', 0, ['ch'], 1, 'Yarn over, pull through the loop on your hook.'),
+  S('slst', 'Slip stitch', 'Slip stitch', 'ss', 1, ['slst'], 1, 'Insert hook, yarn over, pull through the stitch and the loop on your hook.'),
+  S('sc', 'Single crochet', 'Double crochet', 'dc', 1, ['sc'], 1, 'Insert hook, yarn over, pull up a loop, yarn over, pull through both loops.'),
+  S('hdc', 'Half double crochet', 'Half treble', 'htr', 1, ['hdc'], 1, 'Yarn over, insert hook, pull up a loop, yarn over, pull through all three loops.'),
+  S('dc', 'Double crochet', 'Treble', 'tr', 1, ['dc'], 1, 'Yarn over, insert hook, pull up a loop, [yarn over, pull through 2 loops] twice.'),
+  S('tr', 'Treble crochet', 'Double treble', 'dtr', 1, ['tr'], 1, 'Yarn over twice, insert hook, pull up a loop, [yarn over, pull through 2 loops] three times.'),
+  S('dtr', 'Double treble', 'Triple treble', 'ttr', 1, ['dtr'], 1, 'Yarn over three times, insert hook, pull up a loop, [yarn over, pull through 2 loops] four times.'),
+  S('inc', 'Increase', 'Increase', 'inc', 1, ['sc', 'sc'], 1, 'Work 2 single crochet in the same stitch. Adds one stitch.', { ukHow: 'Work 2 double crochet in the same stitch. Adds one stitch.' }),
+  S('dec', 'Decrease', 'Decrease', 'dec', 2, ['sc'], 1, 'Pull up a loop in each of the next 2 stitches, yarn over, pull through all three loops. Removes one stitch.'),
+  S('sk', 'Skip', 'Miss', 'miss', 1, [], 1, 'Leave the next stitch unworked.'),
+  S('bob', 'Bobble', 'Bobble', 'bob', 1, ['bobble'], 1, 'Work 5 unfinished double crochet in the same stitch, yarn over, pull through all loops.', { ukHow: 'Work 5 unfinished trebles in the same stitch, yarn over, pull through all loops.' }),
+
+  S('blsc', 'Back loop single', 'Back loop double', 'bldc', 1, ['blo'], 2, 'Work a single crochet in the back loop only. Leaves a neat ridge.', { ukHow: 'Work a double crochet in the back loop only. Leaves a neat ridge.' }),
+  S('flsc', 'Front loop single', 'Front loop double', 'fldc', 1, ['flo'], 2, 'Work a single crochet in the front loop only.', { ukHow: 'Work a double crochet in the front loop only.' }),
+  S('inc3', '3 single in one', '3 double in one', 'inc3', 1, ['sc', 'sc', 'sc'], 2, 'Work 3 single crochet in the same stitch. Adds two stitches.', { ukHow: 'Work 3 double crochet in the same stitch. Adds two stitches.' }),
+  S('hdcinc', 'Half double increase', 'Half treble increase', 'htrinc', 1, ['hdc', 'hdc'], 2, 'Work 2 half double crochet in the same stitch.', { ukHow: 'Work 2 half trebles in the same stitch.' }),
+  S('hdcdec', 'Half double decrease', 'Half treble decrease', 'htrdec', 2, ['hdc'], 2, 'Work 2 half double crochet together.', { ukHow: 'Work 2 half trebles together.' }),
+  S('dcinc', 'Double increase', 'Treble increase', 'trinc', 1, ['dc', 'dc'], 2, 'Work 2 double crochet in the same stitch.', { ukHow: 'Work 2 trebles in the same stitch.' }),
+  S('dcinc3', '3 double in one', '3 treble in one', 'trinc3', 1, ['dc', 'dc', 'dc'], 2, 'Work 3 double crochet in the same stitch. Makes a square corner.', { ukHow: 'Work 3 trebles in the same stitch. Makes a square corner.' }),
+  S('dcdec', 'Double decrease', 'Treble decrease', 'trdec', 2, ['dc'], 2, 'Work 2 double crochet together.', { ukHow: 'Work 2 trebles together.' }),
+  S('fpdc', 'Front post double', 'Front post treble', 'fptr', 1, ['fp'], 2, 'Work a double crochet around the post from the front, so it stands proud.', { ukHow: 'Work a treble around the post from the front, so it stands proud.' }),
+  S('bpdc', 'Back post double', 'Back post treble', 'bptr', 1, ['bp'], 2, 'Work a double crochet around the post from the back, so it recedes.', { ukHow: 'Work a treble around the post from the back, so it recedes.' }),
+  S('puff', 'Puff', 'Puff', 'puff', 1, ['puff'], 2, '[Yarn over, insert hook, pull up a long loop] 4 times in the same stitch, yarn over, pull through all loops.'),
+  S('pop', 'Popcorn', 'Popcorn', 'pop', 1, ['popcorn'], 2, 'Work 5 double crochet in one stitch, drop the loop, insert hook in the first of the 5, pull the loop through.', { ukHow: 'Work 5 trebles in one stitch, drop the loop, insert hook in the first of the 5, pull the loop through.' }),
+  S('shell', 'Shell', 'Shell', 'shell', 1, ['dc', 'dc', 'dc', 'dc', 'dc'], 2, 'Work 5 double crochet in the same stitch.', { ukHow: 'Work 5 trebles in the same stitch.' }),
+  S('vst', 'V stitch', 'V stitch', 'vst', 1, ['dc', 'ch', 'dc'], 2, 'Work (double crochet, chain 1, double crochet) in the same stitch.', { ukHow: 'Work (treble, chain 1, treble) in the same stitch.' }),
+  S('cl', 'Cluster', 'Cluster', 'cl', 3, ['dc'], 2, 'Work 3 double crochet together over the next 3 stitches.', { ukHow: 'Work 3 trebles together over the next 3 stitches.' }),
+  S('lpst', 'Loop stitch', 'Loop stitch', 'lpst', 1, ['loop'], 2, 'Work a single crochet, holding a long loop of yarn at the back with your finger. Good for fur and fringe.', { ukHow: 'Work a double crochet, holding a long loop of yarn at the back with your finger. Good for fur and fringe.' }),
+  S('picot', 'Picot', 'Picot', 'picot', 0, [], 2, 'Chain 3, slip stitch in the first chain. A small decorative point.', { deco: 'picot' }),
+];
+export const BUILTIN = new Map(STITCHES.map(s => [s.id, s]));
+
+export const METHODS = {
+  same: 'All in the same stitch',
+  tog: 'Worked together into one',
+  row: 'One after another',
+};
+export const LOOKS = { auto: 'Match the stitches used', bobble: 'Bobble', puff: 'Puff', popcorn: 'Popcorn', loop: 'Fringe loop', fp: 'Raised post', blo: 'Ridge' };
+
+// Turn a saved custom stitch into the same shape as a built-in one.
+export function deriveCustom(c) {
+  const parts = c.parts.flatMap(p => Array(p.n).fill(BUILTIN.get(p.s))).filter(Boolean);
+  const outs = parts.flatMap(p => p.out);
+  const tallest = outs.reduce((a, b) => (BASES[b].h > BASES[a]?.h || !a ? b : a), '') || 'ch';
+  const sumUse = parts.reduce((t, p) => t + p.use, 0);
+  let use = sumUse, out = outs;
+  if (c.how === 'same') use = Math.min(1, sumUse);
+  if (c.how === 'tog') out = [tallest];
+  if (c.look && c.look !== 'auto') out = out.map(b => (b === 'ch' ? b : c.look));
+  const yarn = parts.reduce((t, p) => t + yarnOf(p), 0);
+  return { id: c.id, abbr: c.abbr, ukAbbr: c.abbr, name: c.name, uk: c.name, use, out, level: 1, custom: true, yarn,
+    how: c.text || describeCustom(c, false), ukHow: c.text || describeCustom(c, true),
+    h: c.h || Math.max(0.4, ...out.map(b => BASES[b].h)) };
+}
+export function describeCustom(c, uk) {
+  const list = c.parts.map(p => { const s = BUILTIN.get(p.s); return `${p.n} ${uk ? s.ukAbbr : s.abbr}`; }).join(', ');
+  if (c.how === 'same') return `Work (${list}) in the same stitch.`;
+  if (c.how === 'tog') return `Work (${list}) together, finishing as one stitch.`;
+  return `Work ${list}, one after another.`;
+}
+export function yarnOf(def) {
+  if (def.yarn) return def.yarn;
+  if (def.deco) return BASES[def.deco].yarn;
+  return def.out.reduce((t, b) => t + BASES[b].yarn, 0) * (def.use > 1 && def.out.length ? def.use / def.out.length : 1);
+}
+
+// All stitches available in a design, keyed by id.
+export function stitchMap(design) {
+  const m = new Map(BUILTIN);
+  for (const c of design.custom || []) m.set(c.id, deriveCustom(c));
+  return m;
+}
+export const abbrOf = (def, terms) => (terms === 'UK' ? def.ukAbbr : def.abbr);
+export const nameOf = (def, terms) => (terms === 'UK' ? def.uk : def.name);
+export const howOf = (def, terms) => (terms === 'UK' && def.ukHow) || def.how;
+
+// Typical starting points per 10 cm / 4 in. Always swatch.
+export const YARNS = [
+  { id: 0, name: 'Lace', st: 32, rows: 36, hook: 2 },
+  { id: 1, name: 'Fingering', st: 26, rows: 29, hook: 2.75 },
+  { id: 2, name: 'Sport', st: 22, rows: 25, hook: 3.5 },
+  { id: 3, name: 'DK', st: 19, rows: 21, hook: 4 },
+  { id: 4, name: 'Worsted', st: 16, rows: 18, hook: 5 },
+  { id: 5, name: 'Bulky', st: 13, rows: 14, hook: 6.5 },
+  { id: 6, name: 'Super bulky', st: 9, rows: 10, hook: 9 },
+  { id: 7, name: 'Jumbo', st: 6, rows: 7, hook: 15 },
+];

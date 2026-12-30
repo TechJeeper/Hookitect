@@ -1,0 +1,68 @@
+// Stitch symbol charts (SVG), using the common international crochet symbols.
+import { BASES } from './stitches.js';
+const f = n => Math.round(n * 100) / 100;
+
+// SVG path for one leg from (x1,y1) up to (x2,y2); u = symbol size
+export function legPath(base, x1, y1, x2, y2, u) {
+  const L = Math.hypot(x2 - x1, y2 - y1) || 1, dx = (x2 - x1) / L, dy = (y2 - y1) / L, nx = -dy, ny = dx;
+  const P = (t, s) => `${f(x1 + dx * L * t + nx * s * u)} ${f(y1 + dy * L * t + ny * s * u)}`;
+  const stem = `M${P(0.06, 0)}L${P(0.94, 0)}`, top = `M${P(0.94, -0.3)}L${P(0.94, 0.3)}`, slash = (t, d = 0.1) => `M${P(t - d, -0.22)}L${P(t + d, 0.22)}`;
+  const oval = t => `M${P(t, -0.38)}C${P(t + 0.25 * u / L, -0.38)} ${P(t + 0.25 * u / L, 0.38)} ${P(t, 0.38)}C${P(t - 0.25 * u / L, 0.38)} ${P(t - 0.25 * u / L, -0.38)} ${P(t, -0.38)}Z`;
+  const lens = b => `M${P(0.04, 0)}C${P(0.3, -b)} ${P(0.7, -b)} ${P(0.94, 0)}C${P(0.7, b)} ${P(0.3, b)} ${P(0.04, 0)}Z`;
+  switch (base) {
+    case 'ch': return oval(0.8);
+    case 'slst': return `M${P(0.8, -0.1)}L${P(0.8, 0.1)}M${P(0.75, 0)}L${P(0.85, 0)}`;
+    case 'sc': return `${stem}M${P(0.5, -0.28)}L${P(0.5, 0.28)}`;
+    case 'blo': return `${stem}M${P(0.5, -0.28)}L${P(0.5, 0.28)}M${P(0.1, -0.3)}Q${P(-0.05, 0)} ${P(0.1, 0.3)}`;
+    case 'flo': return `${stem}M${P(0.5, -0.28)}L${P(0.5, 0.28)}M${P(0, -0.3)}Q${P(0.15, 0)} ${P(0, 0.3)}`;
+    case 'hdc': return stem + top;
+    case 'dc': return stem + top + slash(0.55);
+    case 'tr': return stem + top + slash(0.48) + slash(0.66);
+    case 'dtr': return stem + top + slash(0.4) + slash(0.56) + slash(0.72);
+    case 'fp': return stem + top + slash(0.6) + `M${P(0.06, 0)}Q${P(-0.04, 0.35)} ${P(0.18, 0.3)}`;
+    case 'bp': return stem + top + slash(0.6) + `M${P(0.06, 0)}Q${P(-0.04, -0.35)} ${P(0.18, -0.3)}`;
+    case 'bobble': return lens(0.42) + stem + top;
+    case 'puff': return lens(0.42) + lens(0.18);
+    case 'popcorn': return lens(0.42) + stem + oval(0.95);
+    case 'loop': return `${stem}M${P(0.5, 0)}C${P(0.2, 0.6)} ${P(0.9, 0.6)} ${P(0.5, 0)}`;
+    case 'picot': return `M${P(0.6, 0)}C${P(0.8, -0.5)} ${P(1.3, -0.4)} ${P(1.2, 0)}C${P(1.3, 0.4)} ${P(0.8, 0.5)} ${P(0.6, 0)}`;
+  } return stem;
+}
+
+// Icon for a stitch definition in a 28x28 box
+export function iconPath(def) {
+  const y0 = 25, tall = def.deco ? 1 : Math.max(0.4, ...def.out.map(b => BASES[b].h)), y1 = tall <= 1 ? 8 : tall < 2 ? 6 : 3;
+  if (def.deco) return legPath(def.deco, 14, 24, 14, 10, 16);
+  if (!def.out.length) return 'M5 22Q14 6 23 22M23 22L22 15M23 22L16 21';
+  const O = def.out.length, L = Math.max(def.use, O), sp = Math.min(9, 20 / Math.max(1, L - 1)); let d = '';
+  for (let l = 0; l < L; l++) {
+    const x = (l - (L - 1) / 2) * sp, fan = def.use <= 1 ? [0.12, 1] : O === 1 ? [1, 0.12] : [1, 1], b = def.out[Math.floor((l / L) * O)];
+    d += b === 'ch' ? legPath('ch', 14 + x, 26, 14 + x, y1 + (L > 1 ? 0 : 6), 15) : legPath(b, 14 + x * fan[0], y0, 14 + x * fan[1], y1, L > 2 ? 9 : L > 1 ? 11 : 15);
+  } return d;
+}
+
+export function chartSvg(comp, part, colors, { hi = [] } = {}) {
+  const U = 16, flat = part.mode === 'flat', by = new Map(), rows = comp.rows, H = [0]; let ext = 0, labels = '', rings = '';
+  const push = (c, d, row) => { const k = c + (hi.includes(row) ? 'h' : ''); by.set(k, (by.get(k) || '') + d); };
+  if (flat) {
+    const W = Math.max(...rows.map(r => r.count)) * U; let y = 0; const Y = [0]; for (let i = 1; i < rows.length; i++) Y.push(y += Math.max(0.8, rows[i].h) * U * 1.1);
+    const X = (i, p) => { const n = rows[i].count, x = (p - n / 2) * U; return i % 2 ? -x : x; };
+    rows.forEach((r, i) => { for (const l of r.legs) { const x2 = X(i, l.b), top = -Y[i], bot = i ? -Y[i - 1] : 8, px = l.own || !i ? x2 : -X(i - 1, l.a);
+      push(l.c, legPath(l.base, px, bot, x2, bot + (top - bot) * l.t, U), i); }
+      if (i) labels += `<text x="${i % 2 ? W / 2 + 14 : -W / 2 - 14}" y="${f(-Y[i] + 12)}" text-anchor="${i % 2 ? 'start' : 'end'}">${i}</text>`; });
+    return wrap(-W / 2 - 40, -y - 16, W + 80, y + 44);
+  }
+  // Radii grow with the stitch height, or wider when a round needs the space
+  let r = part.start.type === 'ring' ? 8 : (rows[0].count * U) / 6.283; const Rr = [r];
+  for (let i = 1; i < rows.length; i++) { r = Math.max(r + Math.max(0.8, rows[i].h) * U, Math.min((rows[i].count * U * 0.72) / 6.283, r + rows[i].h * U * 2.5)); Rr.push(r); }
+  ext = r + 26; const pt = (i, a, t = 1) => { const R0 = Rr[Math.max(0, i - 1)], rr = R0 + (Rr[i] - R0) * t, th = a * 6.283185 - Math.PI / 2; return [Math.cos(th) * rr, Math.sin(th) * rr]; };
+  if (part.start.type === 'ring') rings += `<circle r="6"/>`;
+  rows.forEach((row, i) => { const N = row.count || 1, M = rows[Math.max(0, i - 1)].count || 1;
+    for (const l of row.legs) { const b = pt(i, l.b / N, l.t), a = l.own || !i ? pt(i, l.b / N, 0) : pt(i - 1, i === 1 && part.start.type === 'ring' ? l.b / N : l.a / M); if (!i) { a[0] *= 0.9; a[1] *= 0.9; } push(l.c, legPath(l.base, ...a, ...b, U), i); }
+    if (i && row.count) { const [x, y] = pt(i, -0.004, 0.5); labels += `<text x="${f(x - 5)}" y="${f(y + 3)}" text-anchor="end">${i}</text>`; } });
+  return wrap(-ext, -ext, ext * 2, ext * 2);
+  function wrap(x, y, w, h) {
+    const vis = k => { const c = colors[parseInt(k, 10)]?.hex || '#333', n = parseInt(c.slice(1), 16), lum = ((n >> 16) * 0.3 + ((n >> 8) & 255) * 0.59 + (n & 255) * 0.11) / 255; return lum > 0.72 ? `color-mix(in srgb, ${c} 55%, #5a3b20)` : c; };
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${f(x)} ${f(y)} ${f(w)} ${f(h)}" role="img" aria-label="Stitch chart" fill="none" stroke-linecap="round" stroke-width="1.5"><rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" fill="#fff" stroke="none"/><g stroke="#2c1a30">${rings}</g>${[...by].map(([k, d]) => `<path d="${d}" style="stroke:${vis(k)}" stroke-width="${k.endsWith('h') ? 2.8 : 1.5}"/>`).join('')}<g fill="#2c1a30" stroke="#fff" stroke-width="3" paint-order="stroke" font-family="sans-serif" font-size="9">${labels}</g></svg>`;
+  }
+}

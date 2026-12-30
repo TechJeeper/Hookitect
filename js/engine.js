@@ -3,7 +3,7 @@
 import { BASES, BUILTIN, yarnOf } from './stitches.js';
 
 export const MAX_LEGS = 24000;
-export const MAX_ROWS = 400;
+export const MAX_ROWS = 1000;
 
 const useOf = (t, sm) => (t.g ? t.g.reduce((a, c) => a + useOf(c, sm) * (c.n || 1), 0) : sm.get(t.s)?.use ?? 0);
 const isFill = t => t.n === 0;
@@ -67,7 +67,7 @@ export function compilePart(part, sm, budget = MAX_LEGS) {
       if (total + r.legs.length > budget) { truncated = true; break outer; }
       if (t.g) { for (const c of t.g) for (let m = 0; m < (c.n || 1); m++) place(c, e.row.c); } else place(t, e.row.c);
     }
-    if (truncated) { issues.push({ item: e.item, row: no, kind: 'big', text: 'This design has reached the size limit, so later stitches are not shown or counted.' }); break; }
+    if (truncated) { issues.push({ item: e.item, row: no, kind: 'big', text: 'The picture and chart stop here, because this design is very big. The written pattern still has every row.' }); break; }
     r.count = j;
     r.h = Math.max(0.4, ...heights);
     r.tops = heights.map(h => (h ? Math.min(1, h / r.h) : 1));
@@ -78,7 +78,7 @@ export function compilePart(part, sm, budget = MAX_LEGS) {
     if (!ring && !seen) {
       const left = avail - r.used;
       if (left > 0) issues.push({ item: e.item, row: no, kind: 'left', n: left, text: `${R} ${no} leaves ${left} ${left > 1 ? 'stitches' : 'stitch'} unworked.` });
-      if (left < 0) issues.push({ item: e.item, row: no, kind: 'over', n: -left, text: `${R} ${no} needs ${-left} more ${left < -1 ? 'stitches' : 'stitch'} than round ${no - 1} has.`.replace('than round', `than ${R.toLowerCase()}`) });
+      if (left < 0) issues.push({ item: e.item, row: no, kind: 'over', n: -left, text: `${R} ${no} needs ${-left} more ${left < -1 ? 'stitches' : 'stitch'} than round ${no - 1} has.`.replace(/than round (\d+) has/, (m, k) => (k === '0' ? 'than the starting chain has' : `than ${R.toLowerCase()} ${k} has`)) });
     }
     if (!r.count && !seen) issues.push({ item: e.item, row: no, kind: 'empty', text: `${R} ${no} has no stitches yet.` });
     rows.push(r);
@@ -109,18 +109,18 @@ function roundProfile(comp, part, { w, h }) {
     if (q >= 1) { r.push(p + H); y.push(y[i - 1]); }
     else if (q <= -1) { r.push(Math.max(w * 0.12, p - H)); y.push(y[i - 1] + H * 0.12); }
     else { let dy = Math.sqrt(1 - q * q); if (q > 0.78) dy *= (1 - q) / 0.22; r.push(tr); y.push(y[i - 1] + H * dy); }
-    target.push(tr); excess.push(tr / r[i]);
+    target.push(q >= 1 ? Math.min(tr, r[i] * 1.1) : tr); excess.push(tr / r[i]); // a ruffle can't lie wider than its rows reach
   }
   // a flat square settles between what its rows measure and what its stitches measure
   if (square && n > 1) { const f = Math.min(1.3, Math.max(0.8, (comp.rows[n - 1].count * w) / 8 / r[n - 1])), k = (1 + f) / 2; for (let i = 1; i < n; i++) { r[i] *= k; target[i] = r[i]; excess[i] /= k; } }
-  if (!square && part.stuff > 0 && n > 3) relax(r, y, target, len, part.stuff, w);
+  if (!square && part.stuff > 0 && n > 3) relax(r, y, target, len, part.stuff, w, comp.rows[n - 1].count > 8 ? 1 : 1.05); // only a closed, stuffed piece stretches
   // every part sits on its own base, whichever end it starts from
   const lo = Math.min(...y), hi = Math.max(...y); for (let i = 0; i < n; i++) y[i] = part.flip ? y[i] - hi : y[i] - lo;
   return { r, y, excess, square };
 }
 
 // Inflate the profile: pressure pushes outward, yarn length holds it back.
-function relax(r, y, target, len, amount, w) {
+function relax(r, y, target, len, amount, w, give) {
   const n = r.length, p = w * 0.09 * amount, nr = Array(n), ny = Array(n);
   for (let it = 0; it < 220; it++) {
     for (let i = 0; i < n; i++) {
@@ -134,11 +134,13 @@ function relax(r, y, target, len, amount, w) {
         r[i - 1] += dr * k; y[i - 1] += dy * k; r[i] -= dr * k; y[i] -= dy * k;
       }
       r[0] = target[0];
-      for (let i = 1; i < n; i++) r[i] = Math.min(target[i] * 1.05, Math.max(target[i] * (1 - 0.3 * amount), r[i]));
+      for (let i = 1; i < n; i++) r[i] = Math.min(target[i] * give, Math.max(target[i] * (1 - 0.3 * amount), r[i]));
     }
   }
 }
 
+// Pulled shut at the end: it grew, then narrowed to a few stitches
+export const isClosed = c => c.rows.length > 4 && c.rows.at(-1).count <= 8 && c.rows.slice(1).some(r => r.count > c.rows.at(-1).count);
 // How far round the first corner of a square sits. Rounds without corners line up with the ones before them.
 export function cornerAt(R) {
   const big = Math.max(0, ...R.legs.map(l => l.multi)), m = big && R.legs.find(l => l.multi === big), gap = !m && R.legs.find((l, i) => l.base === 'ch' && R.legs[i + 1]?.base === 'ch'), k = (R.count - 12) / 8;
@@ -197,7 +199,7 @@ function layoutRound(comp, part, u) {
     }
   }
   const strips = []; // surface used for backing and picking
-  const seg = P.square ? 8 : 40, shallow = !P.square && Math.max(...P.y) - Math.min(...P.y) < Math.max(...P.r) * 0.7, inner = (shallow ? 0.12 : -0.14) * w; // circles are looked at from both sides
+  const seg = P.square ? 8 : 40, shallow = !P.square && Math.max(...P.y) - Math.min(...P.y) < Math.max(...P.r) * 0.7, closed = isClosed(comp), inner = (shallow || !closed ? 0.12 : -0.14) * w; // open pieces are looked at from both sides
   for (let i = 1; i < n; i++) {
     const a = [], b = [];
     for (let k = 0; k <= seg; k++) {
@@ -213,6 +215,18 @@ function layoutRound(comp, part, u) {
   return { legs, strips, size, shape };
 }
 
+const soften = pts => { for (let r = 0; r < 3; r++) pts = pts.map((p, i) => (i && i < pts.length - 1 ? p.map((v, k) => (pts[i - 1][k] + v * 2 + pts[i + 1][k]) / 4) : p)); return pts; };
+// Rounds of single crochet round an outline of four edges [points, stitches], following its real shape. Corners get 2 more each round.
+export function borderStitches(edges, rounds, h) {
+  const poly = [], from = []; for (const [pts] of edges) { from.push(poly.length); for (const p of pts.slice(0, -1)) { const q = poly.at(-1); if (!q || poly.length === from.at(-1) || Math.hypot(p[0] - q[0], p[1] - q[1]) > 1e-4) poly.push(p); } }
+  const N = poly.length, area = poly.reduce((s, p, i) => { const q = poly[(i + 1) % N]; return s + p[0] * q[1] - q[0] * p[1]; }, 0), sg = area > 0 ? 1 : -1;
+  const nor = (p, q) => { const x = q[0] - p[0], y = q[1] - p[1], l = Math.hypot(x, y) || 1; return [(y / l) * sg, (-x / l) * sg]; };
+  const out = poly.map((p, i) => { const a = nor(poly[(i + N - 1) % N], p), b = nor(p, poly[(i + 1) % N]), d = Math.max(0.5, 1 + a[0] * b[0] + a[1] * b[1]); return [(a[0] + b[0]) / d, (a[1] + b[1]) / d]; });
+  const line = (e, d) => { const pts = [], to = e + 1 < from.length ? from[e + 1] : N; for (let i = from[e]; i <= to; i++) { const k = i % N; pts.push([poly[k][0] + out[k][0] * d, poly[k][1] + out[k][1] * d]); } const at = [0]; for (let i = 1; i < pts.length; i++) at.push(at[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])); return { pts, at, len: at.at(-1) || 1e-6 }; };
+  const spot = (L, f) => { const s = f * L.len; let i = 1; while (i < L.at.length - 1 && L.at[i] < s) i++; const g = (s - L.at[i - 1]) / ((L.at[i] - L.at[i - 1]) || 1); return [0, 1].map(x => lerp(L.pts[i - 1][x], L.pts[i][x], g)); };
+  const res = []; for (let k = 0; k < rounds; k++) edges.forEach(([, n], e) => { const A = line(e, k * h), B = line(e, (k + 1) * h), q = n + 2 * (k + 1); for (let j = 0; j < q; j++) { const f = (j + 0.5) / q; res.push({ k, a: spot(A, f), b: spot(B, f), w: B.len / q }); } });
+  return res;
+}
 function layoutFlat(comp, part, u, border) {
   const { w, h } = u, n = comp.rows.length, X = [], Y = [0], off = [];
   // x of position p (in worked order) on row i; rows alternate direction because the work is turned
@@ -230,7 +244,7 @@ function layoutFlat(comp, part, u, border) {
     Y.push(Y[i - 1] + R.h * h);
     // Leaning stitches tilt the row: this is what makes ripples ripple.
     const slope = Array(R.count).fill(0), cnt = Array(R.count).fill(0);
-    for (const L of R.legs) if (!L.own) {
+    if (R.count === prev.count) for (const L of R.legs) if (!L.own) { // shaping that changes the count spreads out instead
       const j = Math.min(R.count - 1, Math.floor(L.b)), lean = (xs(i, L.b) - xs(i - 1, prev.count - L.a)) / (R.h * h);
       slope[j] += Math.max(-1, Math.min(1, lean)); cnt[j]++;
     }
@@ -258,19 +272,14 @@ function layoutFlat(comp, part, u, border) {
   const strips = [];
   for (let i = 1; i < n; i++) {
     const a = [], b = [], S = 24, N = comp.rows[i].count, M = comp.rows[i - 1].count;
-    for (let k = 0; k <= S; k++) { const f = k / S; a.push(at(i - 1, (1 - f) * M, 1, -0.12 * w)); b.push(at(i, f * N, 1, -0.12 * w)); }
+    for (let k = 0; k <= S; k++) { const f = k / S; a.push(at(i - 1, (1 - f) * M, 1, 0.12 * w)); b.push(at(i, f * N, 1, 0.12 * w)); }
     strips.push({ row: i, a, b });
   }
   const size = { w: maxX - minX, h: Y[n - 1], flat: true };
-  if (border) { // four edges, each stretched at both ends so the corners meet
-    const side = right => Array.from({ length: n }, (_, i) => { const e = [0, comp.rows[i].count].map(p => at(i, p, 1)).sort((a, b) => a[0] - b[0]); return e[right ? 1 : 0]; });
+  if (border) {
+    const side = right => soften(Array.from({ length: n }, (_, i) => { const e = [0, comp.rows[i].count].map(p => at(i, p, 1)).sort((a, b) => a[0] - b[0]); return e[right ? 1 : 0]; }));
     const along = (i, N) => Array.from({ length: 41 }, (_, k) => at(i, (k / 40) * N, 1)).sort((a, b) => a[0] - b[0]);
-    const edges = [[along(0, border.base), [1, 0], [0, -1], border.base], [side(true), [0, 1], [1, 0], border.side], [along(n - 1, border.top).reverse(), [-1, 0], [0, 1], border.top], [side(false).reverse(), [0, -1], [-1, 0], border.side]];
-    border.rounds.forEach((_, k) => { for (const [pts, d, m, N] of edges) {
-      const q = N + 2 * (k + 1), len = pts.slice(1).reduce((a, p, i) => a + Math.hypot(p[0] - pts[i][0], p[1] - pts[i][1]), 0);
-      const spot = (f, ext, up) => { const s = -ext + f * (len + 2 * ext), t = Math.max(0, Math.min(1, s / len)) * (pts.length - 1), i = Math.min(pts.length - 2, Math.floor(t)), g = t - i, over = s < 0 ? s : Math.max(0, s - len); return [0, 1].map(x => lerp(pts[i][x], pts[i + 1][x], g) + d[x] * over + m[x] * up).concat(0); };
-      for (let j = 0; j < q; j++) { const f = (j + 0.5) / q; legs.push({ base: 'sc', c: border.c, row: n + k, a: spot(f, k * h, k * h), b: spot(f, (k + 1) * h, (k + 1) * h), n: nn, w: (len + 2 * (k + 1) * h) / q }); }
-    } });
+    for (const s of borderStitches([[along(0, border.base), border.base], [side(true), border.side], [along(n - 1, border.top).reverse(), border.top], [side(false).reverse(), border.side]], border.rounds.length, h)) legs.push({ base: 'sc', c: border.c, row: n + s.k, a: [...s.a, 0], b: [...s.b, 0], n: nn, w: s.w });
     size.w += 2 * border.rounds.length * h; size.h += 2 * border.rounds.length * h;
   }
   return { legs, strips, size, shape: [] };
@@ -291,7 +300,7 @@ export const turnCh = r => { const h = r.legs[0]?.deco ? r.h : r.legs[0]?.h ?? r
 // A single crochet border round a flat piece: what it is worked into, and how many stitches each round has
 export function borderOf(comp, part, gauge) {
   const n = comp.rows.length; if (!part.border || n < 2 || !comp.rows[n - 1].count) return null; const { w, h } = unitSize(gauge);
-  const top = comp.rows[n - 1].count, base = comp.rows[0].count, side = Math.max(1, Math.round((comp.rows.slice(1).reduce((a, r) => a + r.h, 0) * h) / w));
+  const top = comp.rows[n - 1].count, base = comp.rows[0].count, side = Math.max(1, Math.round(comp.rows.slice(1).reduce((a, r, i) => a + Math.hypot(r.h * h, ((r.count - comp.rows[i].count) * w) / 2), 0) / w));
   return { top, base, side, c: part.border.c, rounds: Array.from({ length: part.border.n }, (_, k) => top + base + side * 2 + 8 * (k + 1)) };
 }
 export function shapeRow(count, delta, stitch = 'sc') {

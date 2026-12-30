@@ -18,7 +18,7 @@ export function svg(d, size = 24) {
 }
 export const I = {
   undo: 'M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3', redo: 'M15 14l5-5-5-5M20 9H10a6 6 0 0 0 0 12h3', play: 'M7 4l12 8-12 8z', pause: 'M8 5v14M16 5v14', dots: 'M5 12h.01M12 12h.01M19 12h.01',
-  grip: 'M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01', plus: 'M12 5v14M5 12h14', gear: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4', x: 'M6 6l12 12M18 6L6 18', pen: 'M4 20l1-4L16 5l3 3L8 19z', spin: 'M20 12a8 8 0 1 1-3-6.2M20 3v4h-4', fit: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5', move: 'M12 3v18M3 12h18M12 3l-2 2M12 3l2 2M12 21l-2-2M12 21l2-2M3 12l2-2M3 12l2 2M21 12l-2-2M21 12l-2 2', cam: 'M4 8h3l2-3h6l2 3h3v11H4zM12 16a3 3 0 1 0 0-6 3 3 0 0 0 0 6',
+  grip: 'M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01', plus: 'M12 5v14M5 12h14', minus: 'M5 12h14', gear: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4', x: 'M6 6l12 12M18 6L6 18', pen: 'M4 20l1-4L16 5l3 3L8 19z', spin: 'M20 12a8 8 0 1 1-3-6.2M20 3v4h-4', fit: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5', move: 'M12 3v18M3 12h18M12 3l-2 2M12 3l2 2M12 21l-2-2M12 21l2-2M3 12l2-2M3 12l2 2M21 12l-2-2M21 12l-2 2', cam: 'M4 8h3l2-3h6l2 3h3v11H4zM12 16a3 3 0 1 0 0-6 3 3 0 0 0 0 6',
 };
 let popEl, popAnchor;
 export function closePop() { if (!popEl) return; popEl.remove(); popEl = null; popAnchor?.isConnected && popAnchor.focus({ preventScroll: true }); popAnchor = null; }
@@ -27,19 +27,22 @@ export function pop(anchor, title, ...kids) {
   popEl = h('div', { class: 'pop', role: 'dialog', 'aria-label': title }, h('h3', {}, title), kids); document.body.append(popEl);
   const a = anchor.getBoundingClientRect(), b = popEl.getBoundingClientRect(), m = 10;
   popEl.style.left = Math.max(m, Math.min(innerWidth - b.width - m, a.left)) + 'px';
-  popEl.style.top = Math.max(m, a.bottom + 8 + b.height > innerHeight - m ? Math.min(a.top - b.height - 8, innerHeight - b.height - m) : a.bottom + 8) + 'px';
+  popEl.style.top = Math.max(m, a.bottom + 8 + b.height <= innerHeight - m ? a.bottom + 8 : a.top - b.height - 8 >= m ? a.top - b.height - 8 : innerHeight - b.height - m) + 'px';
   popEl.querySelector('button,input,select')?.focus({ preventScroll: true }); return popEl;
 }
 addEventListener('pointerdown', e => { if (popEl && !popEl.contains(e.target)) { popAnchor = null; closePop(); } }, true);
 addEventListener('keydown', e => { if (e.key === 'Escape' && popEl) { e.stopPropagation(); closePop(); } });
 
+let wide = innerWidth; addEventListener('resize', () => { if (innerWidth !== wide) { wide = innerWidth; closePop(); } }); // turned the phone: its place no longer makes sense
 export function dialog(title, body, foot, { w = 860, onclose } = {}) {
   closePop(); const id = 'dlg' + Math.random().toString(36).slice(2);
   const d = h('dialog', { 'aria-labelledby': id, css: { '--w': w + 'px' } }, h('div', { class: 'dh' }, h('h2', { id }, title), h('button', { class: 'icon', 'aria-label': 'Close', onclick: () => d.close() }, svg(I.x))), h('div', { class: 'db' }, body), foot && h('div', { class: 'df' }, foot));
-  d.addEventListener('click', e => { if (e.target === d) d.close(); }); d.addEventListener('close', () => { onclose?.(); const t = d.querySelector('#toast'); if (t) document.body.append(t); d.remove(); });
+  d.addEventListener('click', e => { if (e.target === d) d.close(); }); d.addEventListener('close', () => { onclose?.(); const t = d.querySelector('#toast'); if (t) $('.stage').append(t); d.remove(); });
   document.body.append(d); d.showModal(); return d;
 }
-let tt; export function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), 2800); (document.querySelector('dialog[open]') || document.body).append(t); }
+// Fingers tap, mice click
+export const tap = s => (matchMedia('(pointer:coarse)').matches ? s.replace(/\bClick\b/g, 'Tap').replace(/\bclick\b/g, 'tap') : s);
+let tt; export function toast(msg) { const t = $('#toast'); t.textContent = tap(msg); t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), 2800); (document.querySelector('dialog[open]') || $('.stage')).append(t); }
 export function stepper(label, value, lo, hi, set) {
   const inp = h('input', { type: 'number', min: lo, max: hi, value, 'aria-label': label, onchange: () => go(+inp.value) });
   const go = v => { const n = Math.min(hi, Math.max(lo, Math.round(v) || lo)); inp.value = n; set(n); if (v > hi) toast(`${hi} is the most here.`); else if (v < lo) toast(`${lo} is the least here.`); };

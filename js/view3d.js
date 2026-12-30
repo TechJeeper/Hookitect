@@ -74,12 +74,12 @@ function glowDisc(rgb, strength) {
 
 export class Stage {
   constructor(el, { mini = false, onMove } = {}) {
-    this.el = el; this.mini = mini; this.parts = []; this.keys = [];
+    this.el = el; this.mini = mini; this.onMove = onMove; this.parts = []; this.keys = [];
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); this.renderer.shadowMap.enabled = !mini; this.renderer.shadowMap.type = THREE.PCFShadowMap;
     el.append(this.renderer.domElement); this.renderer.domElement.setAttribute('aria-hidden', 'true');
     this.scene = new THREE.Scene(); this.camera = new THREE.PerspectiveCamera(32, 1, 0.5, 3000); this.camera.position.set(4, 8, 30);
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0xc9a7a0, 1.9));
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0xeed9d2, 2));
     const key = this.key = new THREE.DirectionalLight(0xfff4e6, 2.5); key.castShadow = !mini; key.shadow.mapSize.set(2048, 2048); key.shadow.radius = 5; key.shadow.intensity = 0.75; this.scene.add(key, key.target);
     const rim = new THREE.DirectionalLight(0xffffff, 0.8); rim.position.set(-3, 2, -4); this.scene.add(rim);
     this.root = new THREE.Group(); this.scene.add(this.root);
@@ -89,15 +89,16 @@ export class Stage {
     this.mat = new THREE.MeshStandardMaterial({ map: yarnTexture(), bumpMap: yarnTexture(), bumpScale: 1.2, roughness: 0.95 });
     this.backMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide });
     if (!mini) {
-      this.gizmo = new TransformControls(this.camera, this.renderer.domElement); this.gizmo.setSize(0.8); this.scene.add(this.gizmo.getHelper());
+      this.gizmo = new TransformControls(this.camera, this.renderer.domElement); this.scene.add(this.gizmo.getHelper());
       this.gizmo.addEventListener('dragging-changed', e => { this.controls.enabled = !e.value; if (!e.value && this.gizmo.object) { const o = this.gizmo.object; onMove?.(o.userData.i, o.position.toArray(), [o.rotation.x, o.rotation.y, o.rotation.z].map(a => a * 180 / Math.PI)); } });
       this.gizmo.addEventListener('change', () => this.dirty = true);
       this.gizmo.addEventListener('objectChange', () => { const o = this.gizmo.object, m = this.parts[o.userData.i]?.twin; if (m) { m.children[0].position.copy(o.position); m.children[0].rotation.copy(o.rotation); } });
     }
+    if (!mini) el.addEventListener('pointerdown', e => this.grab(e), true);
     this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(el); this.resize();
-    this.renderer.setAnimationLoop(() => { this.controls.update(); if (this.dirty) { this.dirty = false; this.renderer.render(this.scene, this.camera); } });
+    this.renderer.setAnimationLoop(() => { this.controls.update(); if (this.flashAt) { const t = (performance.now() - this.flashAt) / 1200; if (t >= 1) this.flashAt = 0; this.tint(this.glow = Math.max(0, Math.min(1, (1 - t) * 1.8))); } if (this.dirty) { this.dirty = false; this.renderer.render(this.scene, this.camera); } });
   }
-  resize() { const w = this.el.clientWidth, h = this.el.clientHeight; if (!w || !h) return; this.renderer.setSize(w, h); this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); this.dirty = true; if (!this.userMoved && this.parts.length) this.frame(); }
+  resize() { const w = this.el.clientWidth, h = this.el.clientHeight; if (!w || !h) return; this.renderer.setSize(w, h); this.gizmo?.setSize(Math.max(0.8, Math.min(2.8, (matchMedia('(pointer:coarse)').matches ? 520 : 380) / h))); this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); this.dirty = true; if (!this.userMoved && this.parts.length) this.frame(); }
   setBackdrop(hex) { this.bg = hex; }
 
   // items: [{key, layout, pos, rot, pair}], colors: hex list
@@ -157,7 +158,7 @@ export class Stage {
     }
     this.root.add(group);
     const rec = { group, meshes, back, pick, legs, strips, rowEnd, pair: it.pair };
-    if (it.pair) { const t = new THREE.Group(); t.scale.x = -1; t.add(group.clone()); this.root.add(t); rec.twin = t; }
+    if (it.pair) { const t = new THREE.Group(), g = group.clone(); t.scale.x = -1; g.children.forEach((c, k) => { if (c.isInstancedMesh) c.instanceColor = group.children[k].instanceColor; }); t.add(g); this.root.add(t); rec.twin = t; } // both of a pair light up together
     return rec;
   }
   drop(p) {
@@ -175,13 +176,13 @@ export class Stage {
       p.back?.geometry.setDrawRange(0, end);
     }); this.dirty = true;
   }
-  // Tint the stitches of the selected rows: lighter on dark yarn, darker on light yarn
-  highlight(i, rows) { this.lit = [i, rows]; this.tint(true); }
-  tint(on) {
-    const [i, rows] = this.lit || [], want = new Set(on && rows || []);
+  // Show which stitches a row is, then go back to the real yarn colors: 'flash' fades away, 'hold' stays until the next call
+  highlight(i, rows, how) { this.lit = [i, rows]; this.glow = how === 'flash' ? 1 : how === 'hold' ? 0.6 : 0; this.flashAt = how === 'flash' ? performance.now() : 0; this.tint(this.glow); }
+  tint(g) {
+    const [i, rows] = this.lit || [], want = new Set(g > 0 && rows || []);
     this.parts.forEach((p, j) => p.meshes.forEach(m => {
       const from = m.userData.plain, to = m.instanceColor.array, ks = m.userData.ks; let hit = false;
-      if (j === i && want.size) for (let k = 0; k < ks.length; k++) { const o = k * 3, sel = want.has(p.legs[ks[k]].row), dark = from[o] * 0.3 + from[o + 1] * 0.59 + from[o + 2] * 0.11 < 0.45; hit ||= sel; for (let c = 0; c < 3; c++) to[o + c] = sel ? (dark ? from[o + c] + (1 - from[o + c]) * 0.42 : from[o + c] * 0.62) : from[o + c]; }
+      if (j === i && want.size) for (let k = 0; k < ks.length; k++) { const o = k * 3, sel = want.has(p.legs[ks[k]].row), dark = from[o] * 0.3 + from[o + 1] * 0.59 + from[o + 2] * 0.11 < 0.45; hit ||= sel; for (let c = 0; c < 3; c++) to[o + c] = sel ? (dark ? from[o + c] + (1 - from[o + c]) * 0.5 * g : from[o + c] * (1 - 0.5 * g)) : from[o + c]; }
       if (!hit && m.userData.lit) to.set(from); if (hit || m.userData.lit) m.instanceColor.needsUpdate = true; m.userData.lit = hit;
     })); this.dirty = true;
   }
@@ -203,19 +204,29 @@ export class Stage {
     const r = this.renderer.domElement.getBoundingClientRect(); if (x < r.left || x > r.right || y < r.top || y > r.bottom) return null;
     const ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, 1 - ((y - r.top) / r.height) * 2), this.camera);
     this.root.updateMatrixWorld(); const h = ray.intersectObjects(this.parts.flatMap(p => [p.pick, p.twin?.children[0].children.at(-1)]).filter(o => o?.userData.faceRow))[0];
-    return h ? { part: h.object.userData.part, row: h.object.userData.faceRow[h.faceIndex] } : null;
+    return h ? { part: h.object.userData.part, row: h.object.userData.faceRow[h.faceIndex], at: h.point, twin: h.object !== this.parts[h.object.userData.part]?.pick } : null;
   }
+  // While Move is on, the piece itself can be dragged as well as its arrows
+  grab(e) {
+    const g = this.gizmo, o = g?.object; if (!o || g.mode !== 'translate' || e.button || !e.isPrimary) return; g.pointerHover(g._getPointer(e)); if (g.axis) return;
+    const t = this.hit(e.clientX, e.clientY), i = o.userData.i; if (t?.part !== i) return; e.stopPropagation();
+    const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(this.camera.getWorldDirection(V(0, 0, 0)), t.at), from = o.position.clone(), ray = new THREE.Raycaster(), p = V(0, 0, 0); let moved = false;
+    const move = q => { if (q.pointerId !== e.pointerId) return; const r = this.renderer.domElement.getBoundingClientRect(); ray.setFromCamera(new THREE.Vector2(((q.clientX - r.left) / r.width) * 2 - 1, 1 - ((q.clientY - r.top) / r.height) * 2), this.camera); if (!ray.ray.intersectPlane(plane, p)) return; if (!moved && Math.hypot(q.clientX - e.clientX, q.clientY - e.clientY) < 4) return; moved = true; p.sub(t.at); if (t.twin) p.x = -p.x; o.position.copy(from).add(p); this.parts[i].twin?.children[0].position.copy(o.position); this.dirty = true; };
+    const up = q => { if (q.pointerId !== e.pointerId) return; removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); if (moved) this.onMove?.(i, o.position.toArray(), [o.rotation.x, o.rotation.y, o.rotation.z].map(a => a * 180 / Math.PI)); };
+    addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+  }
+  boxOf(i) { this.root.updateMatrixWorld(); return new THREE.Box3().setFromObject(this.parts[i].group); }
   arrange(i, mode) { if (!this.gizmo) return; if (i == null || !this.parts[i]) this.gizmo.detach(); else { this.gizmo.setMode(mode); this.gizmo.attach(this.parts[i].group); } this.dirty = true; }
   spin(on) { this.controls.autoRotate = on; this.controls.autoRotateSpeed = 2.2; this.dirty = true; }
   // Clean render at any size, without the selection tint or gizmo
   snapshot(w, h) {
     const helper = this.gizmo?.getHelper(), vis = helper?.visible, size = this.renderer.getSize(new THREE.Vector2()), pr = this.renderer.getPixelRatio(), pos = this.camera.position.clone(), tgt = this.controls.target.clone(), asp = this.camera.aspect;
-    this.tint(false); if (helper) helper.visible = false;
+    this.tint(0); if (helper) helper.visible = false;
     this.renderer.setPixelRatio(1); this.renderer.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
     const dir = pos.clone().sub(tgt).normalize(), keep = this.userMoved; this.closeUp = true; this.frame(); this.closeUp = false; if (keep) { const d = this.camera.position.distanceTo(this.controls.target); this.camera.position.copy(this.controls.target).addScaledVector(dir, d); this.camera.lookAt(this.controls.target); }
     this.renderer.render(this.scene, this.camera);
     const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(this.renderer.domElement, 0, 0);
-    this.tint(true); if (helper) helper.visible = vis;
+    this.tint(this.glow); if (helper) helper.visible = vis;
     this.renderer.setPixelRatio(pr); this.renderer.setSize(size.x, size.y); this.camera.aspect = asp; this.camera.position.copy(pos); this.controls.target.copy(tgt); this.camera.updateProjectionMatrix(); this.controls.update(); this.renderer.render(this.scene, this.camera);
     return c;
   }

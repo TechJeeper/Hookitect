@@ -22,7 +22,7 @@ const tube = (name, n, len, over = {}, c = 0) => {
 export const SHAPES = [
   { id: 'ball', name: 'Ball', tip: 'Heads, bodies, noses', make: () => ball('Ball', 5, 5) },
   { id: 'tube', name: 'Tube', tip: 'Arms, legs, stems', make: () => tube('Tube', 3, 10) },
-  { id: 'cone', name: 'Cone', tip: 'Beaks, horns, party hats', make: () => newPart({ name: 'Cone', stuff: 0.3, rows: rows(['sc *', 'sc *', ...Array.from({ length: 6 }, (_, k) => [[seg(k, 'inc')], ['sc *']]).flat().map(x => (Array.isArray(x) ? x[0] : x))]) }) },
+  { id: 'cone', name: 'Cone', tip: 'Beaks, horns, party hats', make: () => newPart({ name: 'Cone', stuff: 0.3, flip: true, rows: rows(['sc *', 'sc *', ...Array.from({ length: 6 }, (_, k) => [[seg(k, 'inc')], ['sc *']]).flat().map(x => (Array.isArray(x) ? x[0] : x))]) }) },
   { id: 'disc', name: 'Circle', tip: 'Coasters, bases, ears', make: () => newPart({ name: 'Circle', rows: rows(['sc *', ...Array.from({ length: 6 }, (_, k) => seg(k, 'inc'))]) }) },
   { id: 'square', name: 'Square', tip: 'Worked from the center out', make: () => square(4) },
   { id: 'panel', name: 'Panel', tip: 'Scarves, blankets, straps', make: () => newPart({ name: 'Panel', mode: 'flat', start: { type: 'chain', n: 20 }, rows: rows([['sc *', 0, 12]]) }) },
@@ -56,10 +56,10 @@ export const TEMPLATES = [
     parts: [
       ball('Head', 7, 6, { pos: [0, 6.6, 0] }), ball('Body', 6, 7, { pos: [0, 0, 0] }),
       newPart({ name: 'Ear', pair: true, stuff: 0.3, pos: [4.1, 14.6, 0], rot: [0, 0, 145], rows: rows(['sc *', 'inc *', '[sc, inc] *', ['sc *', 0, 2]]) }),
-      newPart({ name: 'Arm', pair: true, stuff: 0.6, pos: [6.3, 2.6, 1.6], rot: [-14, 0, 42], rows: rows(['sc *', 'inc *', ['sc *', 0, 8]]) }),
-      newPart({ name: 'Leg', pair: true, stuff: 0.6, pos: [3.1, 1.5, 7], rot: [-90, 0, 14], rows: rows([['sc *', 1], ['inc *', 1], '[5 sc, inc] *', ['sc *', 0, 6]]) }),
+      newPart({ name: 'Arm', pair: true, stuff: 0.6, pos: [5.9, 2.8, 1.4], rot: [-14, 0, 42], rows: rows(['sc *', 'inc *', ['sc *', 0, 8]]) }),
+      newPart({ name: 'Leg', pair: true, stuff: 0.6, pos: [3, 1.6, 6.5], rot: [-90, 0, 14], rows: rows([['sc *', 1], ['inc *', 1], '[5 sc, inc] *', ['sc *', 0, 6]]) }),
       newPart({ name: 'Muzzle', stuff: 0.4, pos: [0, 9.3, 5.1], rot: [-90, 0, 0], rows: rows([['sc *', 1], ['inc *', 1], ['[sc, inc] *', 1], ['sc *', 1]]) }),
-      newPart({ name: 'Nose', stuff: 0.4, pos: [0, 9.9, 5.6], rot: [-90, 0, 0], rows: rows([['sc *', 2], ['sc *', 2]]) }),
+      newPart({ name: 'Nose', stuff: 0.4, pos: [0, 9.9, 5.85], rot: [-90, 0, 0], rows: rows([['sc *', 2], ['sc *', 2]]) }),
       newPart({ name: 'Eye', pair: true, stuff: 0.4, pos: [1.9, 11.3, 4.5], rot: [-80, 0, -24], rows: rows([['sc *', 2], ['sc *', 2]]) }),
     ] }) },
   { id: 'beanie', name: 'Ribbed beanie', kind: 'Hat, from the top down', bg: '#f58fa8', make: () => D({

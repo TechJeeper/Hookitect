@@ -13,6 +13,7 @@ export function plainRow(text) {
   t = t.replace(/,?\s*\b(?:and )?(?:sl ?st|ss)\b (?:in|into|to)\b.*?\b(?:join|first \w+|top.*)$/i, '').replace(/,?\s*\b(?:join|turn)\b\.?$/i, '').replace(/^ch \d+[^,.]*[,.]\s*(?:turn[,.]?\s*)?(?=\S)/i, '').replace(/^turn[,.]?\s*/i, '');
   t = t.replace(/\binv(?:isible)?\.? dec(?:rease)?s?\b/gi, 'invdec').replace(/\b(?:(?:2 )?sc )?inc(?:rease)?s?\b/gi, 'inc').replace(/\b(?:sc )?dec(?:rease)?s?\b/gi, 'dec').replace(/\bsingle crochets?\b/gi, 'sc').replace(/\bdouble crochets?\b/gi, 'dc');
   t = t.replace(/\b(?:to|till|until)(?: the)? end(?: of (?:the )?(?:row|round))?\b/gi, 'across').replace(/^(?:make|work)\s+/i, '').replace(/\b(?:around|across)\s+(?=x\s*\d)/gi, '');
+  t = t.replace(/\s*(?:\bin each (?:st|stitch) )?(?:\b(?:across|around) )?\b(?:to|until|till) (?:the )?last (?:\w+ )?(?:sts?|stitch|stitches)\b/gi, ' *');
   t = t.replace(/\b1 (?=(?:sc|hdc|dc|tr|htr) in(?:to)? )/gi, '');
   t = t.replace(/[,;.]?\s*(?:and )?join(?:ed)? with (?:a )?(?:sl[ .-]?st|slst|ss)\b.*$/i, '').replace(/\bsl[ .-]st(?:itch(?:es)?)?\b\.?/gi, 'slst')
     .replace(/\(\s*2 (dc|tr), (?:ch 2|2 ch), 2 \1\s*\) in(?:to)? (?:the )?(?:each |next )?(?:corner(?: ch[- ]?2)?|ch[- ]?2)(?:[ -]?sp(?:ace)?)?/gi, 'corner')
@@ -25,6 +26,7 @@ export function plainRow(text) {
     .replace(new RegExp(`\\b(\\d+) ${st} in(?:to)? (?:the )?(?:each of (?:the )?)?next (\\d+) ${place}`, 'gi'), '$3 $2-$1in1').replace(new RegExp(`\\b(\\d+) ${st} in(?:to)? (?:the )?(?:same|next|first|corner) ${place}`, 'gi'), '$2-$1in1')
     .replace(new RegExp(`\\b(\\w[\\w-]*) in(?:to)? (?:each|every) ${place}(?: (?:around|across))?`, 'gi'), '$1 *').replace(new RegExp(`\\b(\\w[\\w-]*) in(?:to)? (?:the )?(?:each of (?:the )?)?next (\\d+) ${place}`, 'gi'), '$2 $1').replace(new RegExp(`\\b(\\w[\\w-]*) in(?:to)? (?:the )?(?:same|next|first) ${place}`, 'gi'), '$1')
     .replace(/\b(?:in(?:to)?|around) (?:the )?(?:magic )?(?:ring|circle|loop)\b/gi, '').replace(/\bin(?:to)? mr\b/gi, '');
+  t = t.replace(/^([^*[\]()]+?)\s*[;,.]\s*rep(?:eat)?\.?(?: from (?:the )?(?:start|beginning))?\s*(?:(around|across)|(\d+)(?: more)? times?(?: more)?)?$/i, (m, g, a, n) => `[${g}] ${n ? `x${+n + 1}` : '*'}`).replace(/([\])])\s*[;,.]\s*(?=rep)/gi, '$1 ').replace(/([\])])\s*rep(?:eat)?\.?$/i, '$1 *');
   const rep = /^(.*?)\*\s*([^*]+?)[;,.]?\s*(?:rep(?:eat)?\.?)(?: from)? \*?\s*(?:to \*\s*)?(around|across|to (?:the )?end|(\d+)(?: more)? times?)?(.*)$/i.exec(t);
   if (rep) t = `${rep[1]}[${rep[2].replace(/[;,.]\s*$/, '')}] ${rep[4] ? 'x' + (+rep[4] + 1) : '*'}${rep[5]}`;
   return t.replace(/([\])])\s*(?:repeat\s*)?(\d+) times\b/gi, '$1 x$2').replace(/([\])])\s*(?:rep(?:eat)?\.?\s*)?(?:around|across|to (?:the )?end|till (?:the )?end)\b/gi, '$1 *').replace(/\b(?:and|then)\b/gi, ',');
@@ -61,6 +63,7 @@ export function parseSeq(text, lookup, raw = false) {
       if (!m) fail(`"${text.slice(i, i + 8)}" isn't a stitch.`);
       i += m[0].length;
       const s = lookup(m[0]);
+      if (!s && /^(sc|hdc)$/i.test(m[0])) fail(`"${m[0]}" is the US name. In UK terms it is ${m[0].toLowerCase() === 'sc' ? 'dc' : 'htr'}.`);
       if (!s) fail(`"${m[0]}" isn't a stitch in this design.`);
       const tok = { s, n: 1 };
       const colour = () => { sp(); const c = /^@([A-Z])/i.exec(text.slice(i)); if (c) { i += 2; tok.c = LETTERS.indexOf(c[1].toUpperCase()); } };

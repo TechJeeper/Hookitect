@@ -16,7 +16,7 @@ function iosHelp() {
 }
 
 export function initPwa() {
-  const b = $('#b-install'); b.append(svg(DOWN));
+  const b = $('#b-install'); b.append(svg(DOWN), h('span', {}, 'Install'));
   const show = () => { b.hidden = standalone() || !(ask || isIOS); };
   addEventListener('beforeinstallprompt', e => { e.preventDefault(); ask = e; show(); });
   addEventListener('appinstalled', () => { ask = null; b.hidden = true; keepStorage(); toast('Hookitect is installed'); });

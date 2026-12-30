@@ -51,7 +51,7 @@ test('fill leaves a remainder that is reported', () => {
 test('row repeats expand and compress in the text', () => {
   const d = TEMPLATES.find(t => t.id === 'ripple').make(), c = compilePart(d.parts[0], sm);
   assert.equal(c.rows.length - 1, 24); assert.ok(c.rows.every(r => r.count === 64));
-  assert.match(toText(buildPattern(d)), /Rows 9–24: Change to Coral\. Repeat Rows 1–8 2 more times/);
+  assert.match(toText(buildPattern(d)), /Rows 9–24: Change to Coral\. Repeat Rows 1–8, two more times/);
 });
 test('custom stitches derive their counts', () => {
   const parts = [{ s: 'dc', n: 3 }];
@@ -184,9 +184,43 @@ test('a custom stitch is never lost to a name we use', () => {
 test('borders go round a flat piece and lie flat', () => {
   const p = newPart({ mode: 'flat', start: { type: 'chain', n: 20 }, rows: [{ seq: P('sc *'), c: 0, x: 18, note: '' }], border: { n: 2, c: 1 } }), d = sanitize({ gauge: { yarn: 4, st: 16, rows: 18, hook: 5 }, parts: [p] }), c = compilePart(d.parts[0], sm), b = borderOf(c, d.parts[0], d.gauge), l = layoutPart(c, d.parts[0], d.gauge);
   assert.deepEqual(b.rounds, [80, 88]); assert.equal(l.legs.length - c.total, 168); assert.ok(l.legs.every(x => [...x.a, ...x.b, x.w].every(Number.isFinite)));
-  assert.ok(Math.abs(l.size.w - (12.5 + 4 * 10 / 18)) < 0.05); assert.deepEqual(unpack(pack(d)), d); assert.match(toText(buildPattern(d)), /Border 1: Change to Cream\. Ch 1\. [^\n]*\(80\)/); assert.match(chartSvg(c, d.parts[0], d.colors, { gauge: d.gauge }), /<svg/);
+  assert.ok(Math.abs(l.size.w - (12.5 + 4 * 10 / 18)) < 0.05); assert.deepEqual(unpack(pack(d)), d); assert.match(toText(buildPattern(d)), /Border 1: Change to Cream\. Ch 1, turn\. [^\n]*\(80\)/); assert.match(chartSvg(c, d.parts[0], d.colors, { gauge: d.gauge }), /<svg/);
 });
 test('assembly says what each part is fixed to', () => {
   const t = toText(buildPattern(TEMPLATES.find(x => x.id === 'bear').make())); assert.match(t, /both ear pieces to the head/); assert.match(t, /both arm pieces to the body/); assert.match(t, /nose to the (muzzle|head)/); assert.match(t, /both eye pieces to the head/);
 });
 test('even rows follow the main stitch', () => { assert.equal(mainStitch({ seq: P('10 sc, hdc, dc') }), 'sc'); assert.equal(mainStitch({ seq: P('[dc, dcinc] *') }), 'dc'); });
+
+const flat = (n, rows, over = {}) => sanitize({ gauge: { yarn: 4, st: 16, rows: 18, hook: 5 }, parts: [newPart({ mode: 'flat', start: { type: 'chain', n }, rows: rows.map(([s, x = 1]) => ({ seq: P(s), c: 0, x, note: '' })), ...over })] });
+test('patterns explain only the stitches they use, and every one of those', () => {
+  const t = toText(buildPattern(flat(20, [['sc *', 8]], { border: { n: 1, c: 0 } }))); assert.doesNotMatch(t, /square corner|double crochet/i); assert.match(t, /in each row end|skipping about every/);
+  assert.match(toText(buildPattern(TEMPLATES.find(x => x.id === 'toadstool' || /toad/i.test(x.name)).make())), /Double crochet \(dc\): /);
+});
+test('a border on slanted sides follows their length', () => {
+  const d = flat(6, [['inc, sc *, inc', 12]], { border: { n: 1, c: 0 } }), b = borderOf(compilePart(d.parts[0], sm), d.parts[0], d.gauge); assert.ok(b.side >= 15 && b.side <= 18, String(b.side));
+  const l = layoutPart(compilePart(d.parts[0], sm), d.parts[0], d.gauge); assert.ok(l.legs.every(x => [...x.a, ...x.b, x.w].every(Number.isFinite)));
+});
+test('evenly spaced shaping stays flat, and ripples still ripple', () => {
+  const tops = d => { const l = layoutPart(compilePart(d.parts[0], sm), d.parts[0], d.gauge), last = Math.max(...l.legs.map(x => x.row)), y = l.legs.filter(x => x.row === last).map(x => x.b[1]); return Math.max(...y) - Math.min(...y); };
+  assert.ok(tops(flat(20, [['sc *', 5], ['[9 sc, inc] *'], ['[10 sc, inc] *'], ['[11 sc, inc] *']])) < 0.3); assert.ok(tops(TEMPLATES.find(x => x.id === 'ripple').make()) > 0.8);
+});
+test('stuffing comes before the last rounds, and small open tubes stay open', () => {
+  const t = toText(buildPattern(SHAPES.find(x => x.id === 'ball') && sanitize({ parts: [SHAPES.find(x => x.id === 'ball').make()] }))), at = t.indexOf('Stuffing:'); assert.ok(at > 0 && at < t.lastIndexOf('Round '));
+  assert.doesNotMatch(toText(buildPattern(sanitize({ parts: [newPart({ stuff: 0.5, rows: [{ seq: P('sc *'), c: 0, x: 6 }] })] }))), /pull tight/);
+});
+test('parts can be told what they go on', () => {
+  const d = sanitize({ parts: [0, 1, 2].map(i => newPart({ name: 'ABC'[i], rows: [{ seq: P('sc *'), c: 0, x: 3 }], pos: [i * 5, 0, 0], ...(i === 2 ? { to: 0, attach: 'crochet' } : {}) })) });
+  assert.deepEqual(unpack(pack(d)), d); const t = toText(buildPattern(d)); assert.match(t, /edge of the c against the a/); assert.equal((t.match(/long tail for sewing/g) || []).length, 1);
+});
+test('codes survive line wrapping, and more published shorthand is read', async () => {
+  const d = sanitize(TEMPLATES[1].make()), c = await encode(d), broken = c.replace(/(.{60})/g, '$1 '); assert.deepEqual(await decode('Look: ' + broken + '\n\nbye!'), d);
+  const f = x => formatSeq(parseSeq(x, lookupFor(sm, 'US')), id => sm.get(id).abbr); assert.equal(f('inc, sc across to last st, inc'), 'inc, sc *, inc'); assert.equal(f('2 sc, inc; repeat around'), '[2 sc, inc] *'); assert.equal(f('[2 sc, inc]; rep around'), '[2 sc, inc] *');
+  assert.throws(() => parseSeq('5 sc', lookupFor(sm, 'UK')), /US name/);
+});
+test('big blankets are written out in full', () => {
+  const d = flat(168, [['sc *', 200]]), c = [compilePart(d.parts[0], sm, 4e5)]; assert.ok(compilePart(d.parts[0], sm).truncated); assert.match(toText(buildPattern(d, analyse(d, c))), /Rows 2–200/);
+});
+test('charts number their rounds evenly', () => {
+  const d = TEMPLATES.find(x => x.id === 'toadstool').make(), n = [...chartSvg(compilePart(d.parts[0], sm), d.parts[0], d.colors).matchAll(/<text[^>]*>(\d+)</g)].map(m => +m[1]);
+  assert.ok(n.includes(1) && n.includes(17)); const steps = n.slice(1).map((x, i) => x - n[i]).slice(1, -1); assert.ok(new Set(steps).size <= 1, n.join());
+});

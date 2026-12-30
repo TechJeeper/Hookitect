@@ -1,6 +1,6 @@
 // Stitch symbol charts (SVG), using the common international crochet symbols.
 import { BASES } from './stitches.js';
-import { cornerAt, turnCh, borderOf } from './engine.js';
+import { cornerAt, turnCh, borderOf, borderStitches } from './engine.js';
 const f = n => Math.round(n * 100) / 100;
 
 // SVG path for one leg from (x1,y1) up to (x2,y2); u = symbol size
@@ -42,25 +42,30 @@ export function iconPath(def) {
   } return d;
 }
 
-export function chartSvg(comp, part, colors, { hi = [], gauge = { st: 16, rows: 18 } } = {}) {
-  const U = 16, flat = part.mode === 'flat', by = new Map(), rows = comp.rows, H = [0]; let ext = 0, labels = '', rings = '';
-  const push = (c, d, row) => { const k = c + (hi.includes(row) ? 'h' : ''); by.set(k, (by.get(k) || '') + d); };
+export function chartSvg(comp, part, colors, { hi = [], gauge = { st: 16, rows: 18 }, upto = null } = {}) {
+  const U = 16, flat = part.mode === 'flat', by = new Map(), rows = comp.rows, H = [0]; let ext = 0, labels = '', rings = '', dim = false;
+  const later = (row, leg) => upto != null && (row > upto.row || (row === upto.row && leg > upto.leg)); // not worked yet: drawn faintly
+  // number every row, or every fifth or tenth when they would run into each other
+  const last = rows.length - 1, shown = (i, room, font) => { const s = room >= font * 1.2 ? 1 : room * 5 >= font * 1.2 ? 5 : 10; return s === 1 || i === last || ((i === 1 || i % s === 0) && last - i >= s * 0.6); };
+  const push = (c, d, row) => { const k = c + (hi.includes(row) ? 'h' : '') + (dim ? 'f' : ''); by.set(k, (by.get(k) || '') + d); };
   // a stack of chains climbing from one height to the next: (x,y) at its foot, (dx,dy) the way it climbs
   const climb = (c, row, n, x, y, dx, dy, len) => { const s = Math.min(U, len / n / 0.8); for (let k = 0; k < n; k++) { const t = (k + 0.5) * len / n, cx = x + dx * t, cy = y + dy * t; push(c, legPath('ch', cx - dy * 0.8 * s, cy + dx * 0.8 * s, cx + dy * 0.2 * s, cy - dx * 0.2 * s, s * 0.85), row); } };
   if (flat) {
     const W = Math.max(...rows.map(r => r.count)) * U; let y = 0; const Y = [0]; for (let i = 1; i < rows.length; i++) Y.push(y += Math.max(0.8, rows[i].h) * U * 1.1);
+    const font = Math.max(9, Math.max(W, y) * 0.028), digits = String(last).length * font * 0.6, gap = y / Math.max(1, last);
     const X = (i, p) => { const n = rows[i].count, x = (p - n / 2) * U; return i % 2 ? -x : x; };
-    rows.forEach((r, i) => { for (const l of r.legs) { const x2 = X(i, l.b), top = -Y[i], bot = i ? -Y[i - 1] : 8, px = l.own || !i ? x2 : -X(i - 1, l.ca ?? l.a), tx = X(i, l.cb ?? l.b);
+    rows.forEach((r, i) => { for (const [li, l] of r.legs.entries()) { dim = later(i, li); const x2 = X(i, l.b), top = -Y[i], bot = i ? -Y[i - 1] : 8, px = l.own || !i ? x2 : -X(i - 1, l.ca ?? l.a), tx = X(i, l.cb ?? l.b);
       push(l.c, legPath(l.base, px, bot, tx, bot + (top - bot) * l.t, U), i); }
-      if (i) climb(r.c, i, turnCh(r), i % 2 ? r.count * U / 2 + 9 : -r.count * U / 2 - 9, -Y[i - 1], 0, -1, Y[i] - Y[i - 1]);
-      if (i) labels += `<text x="${i % 2 ? W / 2 + 26 : -W / 2 - 26}" y="${f(-Y[i] + 12)}" text-anchor="${i % 2 ? 'start' : 'end'}">${i}</text>`; });
-    const bd = borderOf(comp, part, gauge); let m = 0;
-    if (bd) { // drawn a little way off, so the row numbers still have room
-      const X0 = W / 2 + 44, top = -y - 8, bot = 26; bd.rounds.forEach((_, k) => { const g = k * U, q = g + U * 0.95; for (const [n, x1, y1, x2, y2, nx, ny] of [[bd.base, -X0, bot, X0, bot, 0, 1], [bd.side, X0, bot, X0, top, 1, 0], [bd.top, X0, top, -X0, top, 0, -1], [bd.side, -X0, top, -X0, bot, -1, 0]]) {
-        const N = n + 2 * (k + 1), at = (f, e) => { const L = Math.hypot(x2 - x1, y2 - y1), ux = (x2 - x1) / L, uy = (y2 - y1) / L, s = -e + f * (L + 2 * e); return [x1 + ux * s + nx * e, y1 + uy * s + ny * e]; }; for (let j = 0; j < N; j++) push(bd.c, legPath('sc', ...at((j + 0.5) / N, g), ...at((j + 0.5) / N, q), Math.min(U, (2 * X0) / N * 1.6)), rows.length + k); } }); m = bd.rounds.length * U + 4;
-      return wrap(-X0 - m, top - m, 2 * (X0 + m), bot - top + 2 * m);
+      dim = later(i, 0); if (i) climb(r.c, i, turnCh(r), i % 2 ? r.count * U / 2 + 9 : -r.count * U / 2 - 9, -Y[i - 1], 0, -1, Y[i] - Y[i - 1]);
+      if (i && shown(i, gap * 2, font)) labels += `<text x="${f((i % 2 ? 1 : -1) * (r.count * U / 2 + 24))}" y="${f(-(Y[i] + Y[i - 1]) / 2 + font * 0.35)}" text-anchor="${i % 2 ? 'start' : 'end'}">${i}</text>`; });
+    const bd = borderOf(comp, part, gauge), side = 24 + digits + 8;
+    if (bd) { // follows the outline of the piece, a little way off so the row numbers still have room
+      const w = i => rows[i].count * U / 2 + side, mid = i => (i ? (i === last ? -y - 10 : -Y[i]) : 24), edge = s => rows.map((_, i) => [s * w(i), mid(i)]);
+      const st = borderStitches([[[[-w(0), 24], [w(0), 24]], bd.base], [edge(1), bd.side], [[[w(last), -y - 10], [-w(last), -y - 10]], bd.top], [edge(-1).reverse(), bd.side]], bd.rounds.length, U), nth = {};
+      for (const s of st) { const k = nth[s.k] = (nth[s.k] ?? -1) + 1; dim = later(rows.length + s.k, k); push(bd.c, legPath('sc', ...s.a, ...s.b, Math.min(U, s.w * 1.3)), rows.length + s.k); }
+      const xs = st.flatMap(s => [s.b[0]]), ys = st.flatMap(s => [s.b[1]]), x0 = Math.min(...xs) - 8, y0 = Math.min(...ys) - 8; return wrap(x0, y0, Math.max(...xs) + 8 - x0, Math.max(...ys) + 8 - y0, font);
     }
-    return wrap(-W / 2 - 52, -y - 16, W + 104, y + 44);
+    return wrap(-W / 2 - side, -y - 16, W + side * 2, y + 44, font);
   }
   // Radii grow with the stitch height, or wider when a round needs the space
   let r = part.start.type === 'ring' ? (part.form === 'square' ? 8 + rows[1 % rows.length].count * 0.45 : 8) : (rows[0].count * U) / 6.283; const Rr = [r], sq = part.form === 'square', round = sq ? 8 : 6.283;
@@ -77,12 +82,13 @@ export function chartSvg(comp, part, colors, { hi = [], gauge = { st: 16, rows: 
   const startOf = i => { const R0 = Rr[i - 1], rr = (R0 + Rr[i]) / 2; return sq ? [(1 - corner[i] * 4) * 2 * rr - rr, -rr] : [0, -rr]; };
   if (part.start.type === 'ring') rings += `<circle r="6"/>`;
   // Round pieces are drawn the way charts are printed: stitches evenly spaced, increases as a V and decreases as its opposite
+    const room = Math.min(...rows.slice(1).map((_, i) => Rr[i + 1] - Rr[i])); // one spacing for the whole chart
   rows.forEach((row, i) => { const N = row.count || 1, M = rows[Math.max(0, i - 1)].count || 1;
-    for (const l of row.legs) { const b = pt(i, (l.cb ?? l.b) / N, l.t), even = i > 1 && (!sq || !row.legs.some(x => x.multi > 2 || x.base === 'ch')), a = even && !l.own ? pt(i, (l.mid ?? (l.cb != null ? l.cb + Math.sign(l.b - l.cb) * Math.min(Math.abs(l.b - l.cb) * 1.5, (N * U * 0.4) / (6.283 * Rr[i - 1])) : l.b)) / N, 0) : l.own || !i ? pt(i, l.b / N, 0) : pt(i - 1, i === 1 && part.start.type === 'ring' ? l.b / N : (l.ca ?? l.a) / M); if (!i) { a[0] *= 0.9; a[1] *= 0.9; } push(l.c, legPath(l.base, ...a, ...b, U), i); }
-    if (i && row.count) { const [x0, y] = startOf(i), x = x0 - (joined ? U * 0.55 : 0); if (joined) { const cx = x0 + font * 0.75, len = Rr[i] - Rr[i - 1], n = turnCh(row); climb(row.c, i, n, cx, -Rr[i - 1], 0, -1, len); if (n) push(row.c, legPath('slst', cx - U * 0.8, -Rr[i] - 2, cx + U * 0.2, -Rr[i] - 2, U), i); } labels += `<text x="${f(x)}" y="${f(y + font * 0.35)}" text-anchor="middle">${i}</text>`; } });
-  return wrap(-ext, -ext, ext * 2, ext * 2);
-  function wrap(x, y, w, h) {
-    const vis = k => { const c = colors[parseInt(k, 10)]?.hex || '#333', n = parseInt(c.slice(1), 16), lum = ((n >> 16) * 0.3 + ((n >> 8) & 255) * 0.59 + (n & 255) * 0.11) / 255; return lum > 0.72 ? `color-mix(in srgb, ${c} 55%, #5a3b20)` : c; };
-    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${f(x)} ${f(y)} ${f(w)} ${f(h)}" role="img" aria-label="Stitch chart" fill="none" stroke-linecap="round" stroke-width="1.5"><rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" fill="#fff" stroke="none"/><g stroke="#2c1a30">${rings}</g>${[...by].map(([k, d]) => `<path d="${d}" style="stroke:${vis(k)}" stroke-width="${k.endsWith('h') ? 2.8 : 1.5}"/>`).join('')}<g fill="#2c1a30" stroke="#fff" stroke-width="3" paint-order="stroke" font-family="sans-serif" font-size="${f(Math.max(9, Math.max(w, h) * 0.026))}">${labels}</g></svg>`;
+    for (const [li, l] of row.legs.entries()) { dim = later(i, li); const b = pt(i, (l.cb ?? l.b) / N, l.t), even = i > 1 && (!sq || !row.legs.some(x => x.multi > 2 || x.base === 'ch')), a = even && !l.own ? pt(i, (l.mid ?? (l.cb != null ? l.cb + Math.sign(l.b - l.cb) * Math.min(Math.abs(l.b - l.cb) * 1.5, (N * U * 0.4) / (6.283 * Rr[i - 1])) : l.b)) / N, 0) : l.own || !i ? pt(i, l.b / N, 0) : i === 1 && sq && part.start.type === 'ring' ? b.map(v => (v * 11) / Math.hypot(...b)) : pt(i - 1, i === 1 && part.start.type === 'ring' ? l.b / N : (l.ca ?? l.a) / M); if (!i) { a[0] *= 0.9; a[1] *= 0.9; } push(l.c, legPath(l.base, ...a, ...b, U), i); }
+    dim = later(i, 0); if (i && row.count) { const [x0, y] = startOf(i), x = x0 - (joined ? U * 0.55 : 0); if (joined) { const cx = x0 + font * 0.75, len = Rr[i] - Rr[i - 1], n = turnCh(row); climb(row.c, i, n, cx, -Rr[i - 1], 0, -1, len); if (n) push(row.c, legPath('slst', cx - U * 0.8, -Rr[i] - 2, cx + U * 0.2, -Rr[i] - 2, U), i); } if (shown(i, room, font)) labels += `<text x="${f(x)}" y="${f(y + font * 0.35)}" text-anchor="middle">${i}</text>`; } });
+  return wrap(-ext, -ext, ext * 2, ext * 2, font);
+  function wrap(x, y, w, h, font) {
+    const vis = k => { const c = colors[parseInt(k, 10)]?.hex || '#333', n = parseInt(c.slice(1), 16), lum = ((n >> 16) * 0.3 + ((n >> 8) & 255) * 0.59 + (n & 255) * 0.11) / 255; return lum > 0.72 ? '#' + [[16, 0x5a], [8, 0x3b], [0, 0x20]].map(([s, d]) => Math.round(((n >> s) & 255) * 0.55 + d * 0.45).toString(16).padStart(2, '0')).join('') : c; };
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${f(x)} ${f(y)} ${f(w)} ${f(h)}" role="img" aria-label="Stitch chart" fill="none" stroke-linecap="round" stroke-width="1.5"><rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" fill="#fff" stroke="none"/><g stroke="#2c1a30">${rings}</g>${[...by].map(([k, d]) => `<path d="${d}" style="stroke:${vis(k)}" stroke-width="${k.includes('h') ? 2.8 : 1.5}"${k.endsWith('f') ? ' opacity=".14"' : ''}/>`).join('')}<g fill="#2c1a30" stroke="#fff" stroke-width="3" paint-order="stroke" font-family="sans-serif" font-size="${f(font)}">${labels}</g></svg>`;
   }
 }

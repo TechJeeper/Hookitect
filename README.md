@@ -26,9 +26,9 @@ Tests need Node 22 or later and nothing else:
 - **Studio** mode adds post stitches, shells, clusters and more, exact part positions, and typed shorthand.
 - **Custom stitches** are combined from other stitches, with a 3D preview and written instructions.
 - **Patterns** come in US or UK terms with materials, yarn estimate, size, how to make every stitch, and assembly. Copy, print, or download as a web page or Markdown.
-- **Charts** show the same design in stitch symbols, with starting chains and joins, saved as SVG.
-- **Borders** of single crochet go round any flat piece, with the corners worked out for you.
-- **Swatches** of any size set your gauge, and can be kept for new designs.
+- **Charts** show the same design in stitch symbols, with starting chains, joins and a key to the symbols. Zoom in, play them stitch by stitch, or save them as SVG.
+- **Borders** of single crochet follow the shape of any flat piece, slanted sides included, with the corners worked out for you.
+- **Swatches** of any size, in centimeters or inches, set your gauge, and can be kept for new designs.
 - **Sharing** works by link, by code, or by a picture with the design stored inside it.
 
 ## Install it as an app

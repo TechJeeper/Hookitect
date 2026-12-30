@@ -6,8 +6,32 @@ const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 export const colorLetter = i => LETTERS[i] || '?';
 const MAXN = 999;
 
+// Turn the way published patterns are written into our shorthand, so rows can be typed or pasted as they are
+export function plainRow(text) {
+  let t = String(text).replace(/[×✕]/g, 'x').replace(/\s+/g, ' ').trim();
+  t = t.replace(/^(?:rnds?|rounds?|rows?|r)\s*\d+(?:\s*[-–]\s*\d+)?\s*[:.)-]\s*/i, '').replace(/[.\s]*[([{]?\s*[-–=]?\s*\b\d+\s*(?:sts?|stitches|sc|dc|hdc|tr)?\s*(?:total)?[)\]}]\s*\.?$/i, m => (/^[.\s]*[([{]/.test(m) ? '' : m)).replace(/\.$/, '');
+  t = t.replace(/,?\s*\b(?:and )?(?:sl ?st|ss)\b (?:in|into|to)\b.*?\b(?:join|first \w+|top.*)$/i, '').replace(/,?\s*\b(?:join|turn)\b\.?$/i, '').replace(/^ch \d+[^,.]*[,.]\s*(?:turn[,.]?\s*)?(?=\S)/i, '').replace(/^turn[,.]?\s*/i, '');
+  t = t.replace(/\binv(?:isible)?\.? dec(?:rease)?\b/gi, 'dec').replace(/\b(?:(?:2 )?sc )?inc(?:rease)?s?\b/gi, 'inc').replace(/\b(?:sc )?dec(?:rease)?s?\b/gi, 'dec').replace(/\bsingle crochets?\b/gi, 'sc').replace(/\bdouble crochets?\b/gi, 'dc');
+  t = t.replace(/\b(?:to|till|until)(?: the)? end(?: of (?:the )?(?:row|round))?\b/gi, 'across').replace(/^(?:make|work)\s+/i, '').replace(/\b(?:around|across)\s+(?=x\s*\d)/gi, '');
+  t = t.replace(/\b1 (?=(?:sc|hdc|dc|tr|htr) in(?:to)? )/gi, '');
+  t = t.replace(/[,;.]?\s*(?:and )?join(?:ed)? with (?:a )?(?:sl[ .-]?st|slst|ss)\b.*$/i, '').replace(/\bsl[ .-]st(?:itch(?:es)?)?\b\.?/gi, 'slst')
+    .replace(/\(\s*2 (dc|tr), (?:ch 2|2 ch), 2 \1\s*\) in(?:to)? (?:the )?(?:each |next )?(?:corner(?: ch[- ]?2)?|ch[- ]?2)(?:[ -]?sp(?:ace)?)?/gi, 'corner')
+    .replace(/\b(sc|dc) (?:in )?(?:the )?(blo|flo)\b(?: of)?/gi, (m, s, l) => l[0] + 'l' + s + (/of$/i.test(m) ? ' in' : '')).replace(/\b(blo|flo) (sc|dc)\b/gi, (m, l, s) => l[0] + 'l' + s)
+    .replace(/(^|,\s*)\*\s*([^*]+?)[,;.]?\s*\*\s*(?:rep(?:eat)?\.?\s*)?(?:(?:x\s*)?(\d+)(?:\s*(?:times|x))?|around|across)/gi, (m, p, g, n) => (/\brep/i.test(g) ? m : `${p}[${g}] ${n ? 'x' + n : '*'}`))
+    .replace(/([\])])\s*(\d+)\s*x(?=\s*(?:,|$))/gi, '$1 x$2').replace(/([\])])(\d+)(?=\s*(?:,|$))/g, '$1 x$2').replace(/\b(sc|hdc|dc|tr|htr|ch)(\d+)\b/gi, '$1 $2');
+  const st = '(sc|hdc|dc|tr|htr)', place = '(?:stitches|stitch|sts|st|hdc|dc|sc|tr|chs|ch)\\b';
+  t = t.replace(new RegExp(`\\b(\\d+) ${st} in(?:to)? (?:each|every) ${place}(?: (?:around|across))?`, 'gi'), '$2-$1in1 *')
+    .replace(new RegExp(`\\b(\\d+) ${st} in(?:to)? (?:the )?(?:each of (?:the )?)?next (\\d+) ${place}`, 'gi'), '$3 $2-$1in1').replace(new RegExp(`\\b(\\d+) ${st} in(?:to)? (?:the )?(?:same|next|first|corner) ${place}`, 'gi'), '$2-$1in1')
+    .replace(new RegExp(`\\b(\\w[\\w-]*) in(?:to)? (?:each|every) ${place}(?: (?:around|across))?`, 'gi'), '$1 *').replace(new RegExp(`\\b(\\w[\\w-]*) in(?:to)? (?:the )?(?:each of (?:the )?)?next (\\d+) ${place}`, 'gi'), '$2 $1').replace(new RegExp(`\\b(\\w[\\w-]*) in(?:to)? (?:the )?(?:same|next|first) ${place}`, 'gi'), '$1')
+    .replace(/\b(?:in(?:to)?|around) (?:the )?(?:magic )?(?:ring|circle|loop)\b/gi, '').replace(/\bin(?:to)? mr\b/gi, '');
+  const rep = /^(.*?)\*\s*([^*]+?)[;,.]?\s*(?:rep(?:eat)?\.?)(?: from)? \*?\s*(?:to \*\s*)?(around|across|to (?:the )?end|(\d+)(?: more)? times?)?(.*)$/i.exec(t);
+  if (rep) t = `${rep[1]}[${rep[2].replace(/[;,.]\s*$/, '')}] ${rep[4] ? 'x' + (+rep[4] + 1) : '*'}${rep[5]}`;
+  return t.replace(/([\])])\s*(?:repeat\s*)?(\d+) times\b/gi, '$1 x$2').replace(/([\])])\s*(?:rep(?:eat)?\.?\s*)?(?:around|across|to (?:the )?end|till (?:the )?end)\b/gi, '$1 *').replace(/\b(?:and|then)\b/gi, ',');
+}
+// The stitch count written at the end of a published row, if there is one
+export const statedCount = text => { const m = /[([{]\s*[-–=]?\s*(\d+)\s*(?:total\s*)?(?:sts?|stitches|sc|dc|hdc|tr)?\s*(?:total)?\s*[)\]}]\s*\.?\s*$/i.exec(String(text)); return m ? +m[1] : null; };
 export function parseSeq(text, lookup) {
-  let i = 0;
+  text = plainRow(text); let i = 0;
   const fail = m => { throw new Error(m); };
   const ws = () => { while (/[\s,;]/.test(text[i] || '')) i++; };
   const sp = () => { while (/\s/.test(text[i] || '')) i++; };
@@ -63,5 +87,9 @@ export function formatSeq(seq, name, tight = false) {
 export function lookupFor(stitches, terms) {
   const m = new Map();
   for (const d of stitches.values()) m.set((terms === 'UK' ? d.ukAbbr : d.abbr).toLowerCase(), d.id);
+  // the names other patterns use for the same thing
+  const base = terms === 'UK' ? { sc: 'dc', hdc: 'htr', dc: 'tr' } : { sc: 'sc', hdc: 'hdc', dc: 'dc' };
+  for (const [b, x, n] of [['sc', 'dec', '2tog'], ['hdc', 'hdcdec', '2tog'], ['dc', 'dcdec', '2tog'], ['dc', 'cl', '3tog'], ['sc', 'inc', '-2in1'], ['sc', 'inc3', '-3in1'], ['hdc', 'hdcinc', '-2in1'], ['dc', 'dcinc', '-2in1'], ['dc', 'dcinc3', '-3in1'], ['dc', 'shell', '-5in1']]) if (!m.has(base[b] + n)) m.set(base[b] + n, x);
+  for (const [a, x] of [['invdec', 'dec'], ['skip', 'sk'], ['chain', 'ch'], ['ss', 'slst'], ['slst', 'slst'], ['bobble', 'bob']]) if (!m.has(a)) m.set(a, x);
   return k => m.get(k.toLowerCase());
 }

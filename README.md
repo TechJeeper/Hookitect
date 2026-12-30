@@ -25,7 +25,7 @@ Tests need Node 22 or later and nothing else:
 - **Guided** mode has the basic stitches, tips and one-click fixes when stitch counts don't add up.
 - **Studio** mode adds post stitches, shells, clusters and more, exact part positions, and typed shorthand.
 - **Custom stitches** are combined from other stitches, with a 3D preview and written instructions.
-- **Patterns** come in US or UK terms with materials, yarn estimate, size, special stitches and assembly. Copy, print, or download as a web page or Markdown.
+- **Patterns** come in US or UK terms with materials, yarn estimate, size, how to make every stitch, and assembly. Copy, print, or download as a web page or Markdown.
 - **Charts** show the same design in stitch symbols, saved as SVG.
 - **Sharing** works by link, by code, or by a picture with the design stored inside it.
 
@@ -39,6 +39,16 @@ Installing needs the published `https` address (or `localhost`).
 After the first visit the whole app works offline. When you publish a change, people see "A new version is ready" and choose when to update. This relies on the version stamp added by the GitHub Actions workflow. If you deploy from a branch instead, the app loads from the network first and uses the saved copy only when offline.
 
 If you add or rename a file, update the list at the top of `sw.js`. The tests fail if it is out of step.
+
+## Start a design
+
+Press **Designs**, then **Start from scratch** for an empty workspace, or pick a template to change. From empty, drag on a stitch or a shape, or choose in the round, back and forth, or as a square.
+
+## Open codes and keep backups
+
+- **Open a code:** press **Designs** and paste a design code or share link at the top, or paste it anywhere in the app. **Open a file** takes a share picture.
+- **Back up:** at the bottom of **Designs**, save every design as one file, or copy them as one backup code.
+- **Restore:** open the file or paste the backup code in the same place. Restoring only adds designs. It never replaces the ones you have.
 
 ## Shorthand
 
@@ -60,6 +70,7 @@ If you add or rename a file, update the list at the top of `sw.js`. The tests fa
 | `js/codec.js` | Design model, validation, share codes |
 | `js/view3d.js` | three.js stage |
 | `js/backdrop.js` | Studio backdrop for the page and pictures |
+| `js/colors.js` | Names for yarn colors |
 | `js/chart.js` | Symbol charts |
 | `js/app.js` | The interface |
 | `js/pwa.js`, `sw.js` | Installing, updates and offline use |

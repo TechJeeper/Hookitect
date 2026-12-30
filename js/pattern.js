@@ -1,10 +1,12 @@
 // Written pattern generator: one structured document, rendered as text, Markdown or HTML.
 import { stitchMap, abbrOf, nameOf, howOf, YARNS, BASES } from './stitches.js';
-import { compilePart, layoutPart, unitSize } from './engine.js';
+import { compilePart, layoutPart, unitSize, tally } from './engine.js';
 
 const inch = cm => cm / 2.54;
 const f1 = n => (Math.round(n * 10) / 10).toString();
 export const dim = cm => `${f1(cm)} cm / ${f1(inch(cm))} in`;
+// "60 sts and 4 ch-2 spaces": chains are named separately, so the number matches what a maker counts
+const countText = r => { const { sts, ch, gaps } = tally(r); if (!ch || !sts) return `${r.count}`; const same = gaps.every(g => g === gaps[0]); return `${plural(sts, 'st')} and ${same ? plural(gaps.length, `ch-${gaps[0]} space`) : `${ch} chains`}`; };
 const plural = (n, a, b = a + 's') => `${n} ${n === 1 ? a : b}`;
 
 export function analyse(design, compiled) {
@@ -19,17 +21,21 @@ export function analyse(design, compiled) {
   return { sm, comps, used: list, yarn, stitches, level: ['Beginner', 'Easy', 'Intermediate'][lv] };
 }
 
-const turnCh = r => { const h = r.h; return h <= 0.5 ? 0 : h <= 1 ? 1 : h <= 1.6 ? 2 : h <= 2 ? 3 : h <= 3 ? 4 : 5; };
+// The starting chain matches the first stitch, not the tallest one in the row
+const turnCh = r => { const h = r.legs[0]?.deco ? r.h : r.legs[0]?.h ?? r.h; return h <= 0.5 ? 0 : h <= 1 ? 1 : h <= 1.6 ? 2 : h <= 2 ? 3 : h <= 3 ? 4 : 5; };
 
 function seqText(r, design, sm, { ring, cont }) {
   const T = design.terms, a = id => abbrOf(sm.get(id), T);
   const toks = r.tokens.filter(t => t.n > 0);
-  const one = t => {
+  // you can't increase or decrease into a ring, so say what is really worked
+  const ringed = t => { const d = sm.get(t.s), b = d.out[0]; return ring && !d.custom && d.use !== d.out.length && ['sc', 'hdc', 'dc'].includes(b) && d.out.every(x => x === b) ? { ...t, s: b, n: t.n * d.out.length } : t; };
+  const one = t0 => { const t = ringed(t0);
     const c = t.c != null && t.c !== r.c ? ` in ${design.colors[t.c].name}` : '';
+    if (t.s === 'ch') return `ch ${t.n}${c}`;
     return `${t.n > 1 ? t.n + ' ' : ''}${a(t.s)}${c}`;
   };
   if (toks.length === 1 && !toks[0].g) {
-    const t = toks[0], d = sm.get(t.s), c = t.c != null && t.c !== r.c ? ` in ${design.colors[t.c].name}` : '';
+    const t = ringed(toks[0]), d = sm.get(t.s), c = t.c != null && t.c !== r.c ? ` in ${design.colors[t.c].name}` : '';
     if (ring) return `${t.n} ${a(t.s)}${c} into the ring`;
     if (d.use === 1 && t.n === r.avail) return `${a(t.s)}${c} in each st ${cont}`;
     return `${one(t)}${d.use > 1 && t.n > 1 && r.used === r.avail ? ` ${cont}` : ''}`;
@@ -45,22 +51,25 @@ export function buildPattern(design, analysis) {
   doc.metres = totalYarn * 1.1;
   const sizes = design.parts.map((p, i) => { const s = layoutPart(comps[i], p, g).size; return s.flat ? `${dim(s.w)} wide, ${dim(s.h)} tall` : s.h < s.d * 0.12 ? `${dim(s.d)} across` : `${dim(s.d)} across, ${dim(s.h)} tall`; });
   doc.sizes = sizes;
-  const stuffed = design.parts.some(p => p.stuff > 0.25), spiral = design.parts.some(p => p.mode === 'round' && p.join === 'spiral');
+  const isClosed = (p, c) => p.mode === 'round' && p.form === 'round' && c.rows.at(-1).count <= 8 && c.rows.length > 4;
+  // hats, tubes and other single open pieces keep their shape without stuffing
+  const stuffs = design.parts.map((p, i) => p.mode === 'round' && p.form === 'round' && p.stuff > 0.25 && comps[i].rows.length > 4 && (isClosed(p, comps[i]) || design.parts.length > 1));
+  const stuffed = stuffs.some(Boolean), ring1 = design.parts.some(p => p.mode === 'round' && p.start.type === 'ring'), spiral = design.parts.some(p => p.mode === 'round' && p.join === 'spiral');
   const Y = YARNS[g.yarn];
   doc.sections.push({ title: 'Materials', items: [
     ...design.colors.map((c, i) => [c, A.yarn[i]]).filter(x => x[1] > 0.05).map(([c, m]) => `${Y.name} yarn (weight ${Y.id}) in ${c.name}: about ${Math.ceil(m * 1.1)} m / ${Math.ceil(m * 1.1 * 1.0936)} yd`),
     `${g.hook} mm crochet hook`, ...(stuffed ? ['Toy stuffing'] : []), ...(spiral ? ['Stitch marker'] : []), 'Yarn needle and scissors'] });
-  doc.sections.push({ title: 'Gauge', items: [`${f1(g.st)} stitches and ${f1(g.rows)} rows of ${T === 'UK' ? 'double' : 'single'} crochet = 10 cm / 4 in`] });
+  doc.sections.push({ title: 'Gauge', items: [`${f1(g.st)} stitches and ${f1(g.rows / BASES[g.in || 'sc'].h)} rows of ${nameOf(sm.get(g.in || 'sc'), T).toLowerCase()} = 10 cm / 4 in`] });
   doc.sections.push({ title: 'Finished size', items: design.parts.map((p, i) => (design.parts.length > 1 ? `${p.name}: ${sizes[i]}` : sizes[i])) });
-  const base = new Set(A.used.map(s => s.id));
-  doc.sections.push({ title: `Abbreviations (${T} terms)`, items: ['st: stitch', ...A.used.filter(s => !s.custom).map(s => `${abbrOf(s, T)}: ${nameOf(s, T).toLowerCase()}`), ...(base.has('slst') || !design.parts.some(p => p.join === 'join' && p.mode === 'round') ? [] : [`${T === 'UK' ? 'ss' : 'slst'}: slip stitch`]), ...(base.has('ch') ? [] : ['ch: chain'])] });
-  const special = A.used.filter(s => s.custom || !['ch', 'slst', 'sc', 'hdc', 'dc', 'tr', 'sk'].includes(s.id));
-  if (special.length) doc.sections.push({ title: 'Special stitches', items: special.map(s => `${nameOf(s, T)} (${abbrOf(s, T)}): ${howOf(s, T)}`) });
-  const notes = [];
+  const abbr = { title: `Abbreviations (${T} terms)`, items: [] }; doc.sections.push(abbr);
+  const how = { title: 'How to make the stitches', items: [] }; doc.sections.push(how);
+  const notes = [], joined = design.parts.some(p => p.mode === 'round' && p.start.type === 'ring' && p.join === 'join');
+  if (ring1) notes.push(`Magic ring: wrap the yarn around two fingers to make a loop and pull the working yarn through it. ${spiral && joined ? 'Chain 1, or work the starting chains if Round 1 gives them.' : joined ? 'Make the starting chains that Round 1 gives.' : 'Chain 1.'} Work Round 1 into the loop, then pull the short end to close it.`);
   if (spiral) notes.push('Work in a continuous spiral. Move a stitch marker to the first stitch of every round.');
-  if (design.parts.some(p => p.join === 'join' || p.mode === 'flat')) notes.push('Starting chains do not count as a stitch. Work the first stitch at the base of the chain.');
-  notes.push('Numbers in brackets at the end of a line are the stitch count.');
-  doc.sections.push({ title: 'Notes', items: notes });
+  if (design.parts.some(p => p.join === 'join' || p.mode === 'flat')) notes.push('A chain at the start of a round or row only lifts you to the right height. It does not count as a stitch, so work your first stitch into the first stitch below it.');
+  notes.push(`Square brackets mean repeat. For example, [2 ${T === 'UK' ? 'dc' : 'sc'}, inc] × 6 means: work 2 ${T === 'UK' ? 'dc' : 'sc'} then 1 inc, and do that whole set 6 times.`, 'The number in parentheses at the end of a line is how many stitches you should have. The chains that start a round or row are not counted.');
+  if (Object.keys(A.yarn).length > 1) notes.push('To change color, stop when the last stitch of the old color still has its final loops on the hook, and pull the new color through them. The next stitch is then all in the new color.'.replace('color,', T === 'UK' ? 'colour,' : 'color,').replace(/color\b/g, T === 'UK' ? 'colour' : 'color'));
+  doc.sections.push({ title: 'How to read this pattern', items: notes });
 
   design.parts.forEach((p, pi) => {
     const comp = comps[pi], flat = p.mode === 'flat', R = flat ? 'Row' : 'Round', lines = [];
@@ -72,10 +81,10 @@ export function buildPattern(design, analysis) {
       const ring = r.no === 1 && p.start.type === 'ring', prevC = colour, lead = r.no === 1 ? '' : cs(r.c); if (r.no === 1) colour = r.c;
       const t = turnCh(r); let core = seqText(r, design, sm, { ring, cont: flat ? 'across' : 'around' }); const bare = core;
       if (flat) core = r.no === 1 ? `Starting in the ${ordinal(t + 1)} ch from the hook, ${core}` : `${t ? `Ch ${t}, turn. ` : 'Turn. '}${core}`;
-      else if (p.join === 'join') core = `${t ? `Ch ${t}. ` : ''}${core}. Slst to the first st to join`.replace('Slst', T === 'UK' ? 'Ss' : 'Slst');
+      else if (p.join === 'join') core = `${t ? `Ch ${t}, ` : ''}${core}. Slst to the first st to join`.replace('Slst', T === 'UK' ? 'Ss' : 'Slst');
       const left = r.avail - r.used, tail = !ring && left > 0 ? `. Leave ${plural(left, 'st')} unworked` : '';
-      core = core.charAt(0).toUpperCase() + core.slice(1);
-      body.push({ no: r.no, lead, text: `${core}${tail}. (${r.count})`.replace(/\.\./g, '.'), sig: (r.no === 1 ? '^' : '') + core + tail + r.count + '|' + r.c, bare: bare + tail + r.count + '|' + r.c, note: r.note && !(body.at(-1)?.item === r.item) ? r.note : '', item: r.item, loop: r.loop, src: r.src, copy: r.copy, count: r.count, prevC });
+      core = core.charAt(0).toUpperCase() + core.slice(1).replace(/(turn\. )([a-z])/, (m, a, b) => a + b.toUpperCase());
+      body.push({ no: r.no, lead, text: `${core}${tail}. (${countText(r)})`.replace(/\.\./g, '.'), sig: (r.no === 1 ? '^' : '') + core + tail + r.count + '|' + r.c, bare: bare + tail + r.count + '|' + r.c, note: r.note && !(body.at(-1)?.item === r.item) ? r.note : '', item: r.item, loop: r.loop, src: r.src, copy: r.copy, count: r.count, say: countText(r), prevC });
     }
     const st = p.start, c0 = comp.rows[1]?.c ?? 0;
     const intro = multi ? `With ${cname(c0)}, ` : '';
@@ -91,20 +100,29 @@ export function buildPattern(design, analysis) {
         let j = i; while (j < body.length && body[j].loop === b.loop) j++;
         const copies = body[j - 1].copy + 1, len = (j - i) / copies, src = body.slice(i - len, i);
         if (Number.isInteger(len) && src.length === len && body.slice(i, j).every((x, k) => x.bare === src[k % len].bare)) {
-          lines.push({ label: `${R}s ${b.no}–${body[j - 1].no}`, text: `Repeat ${len > 1 ? `${R}s ${src[0].no}–${src.at(-1).no}` : `${R} ${src[0].no}`} ${copies > 1 ? `${copies} more times` : 'once more'}${len > 1 && src.some(x => x.lead) ? ', keeping the colour sequence' : ''}. (${body[j - 1].count})`.replace('colour', T === 'UK' ? 'colour' : 'color'), row: b.no, end: body[j - 1].no });
+          lines.push({ label: `${R}s ${b.no}–${body[j - 1].no}`, text: b.lead + `Repeat ${len > 1 ? `${R}s ${src[0].no}–${src.at(-1).no}` : `${R} ${src[0].no}`} ${copies > 1 ? `${copies} more times` : 'once more'}${len > 1 && src.some(x => x.lead) ? ', keeping the colour sequence' : ''}.${src[0].no === 1 && flat ? ` Where Row 1 comes round again, begin it like Row 2: ${turnCh(comp.rows[1]) ? `ch ${turnCh(comp.rows[1])}, turn` : 'turn'}, then work into the row below.` : ''} (${body[j - 1].say})`.replace('colour', T === 'UK' ? 'colour' : 'color'), row: b.no, end: body[j - 1].no });
           colour = body[j - 1].prevC; i = j; continue;
         }
       }
       let j = i + 1; while (j < body.length && body[j].sig === b.sig && !body[j].lead && !body[j].note && body[j].loop === b.loop) j++;
       lines.push({ label: j - i > 1 ? `${R}s ${b.no}–${body[j - 1].no}` : `${R} ${b.no}`, text: b.lead + b.text, note: b.note, row: b.no, end: body[j - 1].no }); i = j;
     }
-    const last = comp.rows.at(-1), closed = !flat && p.stuff > 0.25 && last.count <= 8 && comp.rows.length > 4;
-    const fin = (p.stuff > 0.25 ? 'Stuff before the opening gets too small to work through. ' : '') + (closed ? 'Fasten off, thread the tail through the last stitches and pull tight to close.' : design.parts.length > 1 ? 'Fasten off, leaving a long tail for sewing.' : 'Fasten off and weave in the ends.');
+    const closed = isClosed(p, comp);
+    const fin = (!stuffs[pi] ? '' : closed ? 'Stuff before the opening gets too small to work through. ' : 'Stuff the piece, leaving the end open. ') + (closed && pi ? 'Fasten off, leaving a long tail. Thread it through the last stitches, pull tight to close, then keep the rest for sewing.' : closed ? 'Fasten off, thread the tail through the last stitches and pull tight to close.' : design.parts.length > 1 ? 'Fasten off, leaving a long tail for sewing.' : 'Fasten off and weave in the ends.');
     lines.push({ label: 'Finish', text: fin });
     doc.parts.push({ name: p.name, make: p.pair ? 2 : 1, lines });
   });
+  // list exactly the stitches the instructions mention
+  const said = [...doc.parts.flatMap(p => p.lines.map(l => l.text)), ...A.used.filter(s => s.custom).map(s => howOf(s, T))].join(' '), names = new Set(said.match(/[A-Za-z][\w-]*/g)?.map(x => x.toLowerCase()));
+  const plain = [...sm.values()].filter(s => !s.custom && names.has(abbrOf(s, T).toLowerCase()) && (s.id === 'sk' || abbrOf(s, T) !== nameOf(s, T).toLowerCase()));
+  abbr.items.push('st: stitch', ...plain.map(s => (s.id === 'sk' ? `${abbrOf(s, T)}: leave the next stitch unworked` : `${abbrOf(s, T)}: ${nameOf(s, T).toLowerCase()}`)));
+  // and explain each one, including the plain stitches an increase or a corner is made of
+  const need = new Set(A.used.filter(s => s.custom || names.has(abbrOf(s, T).toLowerCase())).map(s => s.id)); for (const s of plain) need.add(s.id);
+  for (const id of [...need]) for (const b of sm.get(id).out) if (['sc', 'hdc', 'dc', 'tr', 'dtr', 'ch'].includes(b)) need.add(b);
+  if (/\bch \d/i.test(said)) need.add('ch'); need.delete('sk');
+  how.items.push(...[...sm.values()].filter(s => need.has(s.id)).map(s => `${nameOf(s, T)} (${abbrOf(s, T)}): ${howOf(s, T)}`));
   if (design.parts.length > 1) {
-    const asm = design.parts.map((p, i) => ({ p, i })).slice(1).map(({ p }) => `Pin ${p.pair ? `both ${p.name.toLowerCase()} pieces` : `the ${p.name.toLowerCase()}`} in place, checking against the 3D view, then sew with the tail.`);
+    const asm = design.parts.map((p, i) => ({ p, i })).slice(1).map(({ p }) => `Pin ${p.pair ? `both ${p.name.toLowerCase()} pieces` : /\d$/.test(p.name) ? p.name : `the ${p.name.toLowerCase()}`} in place, checking against the 3D view, then sew with the tail.`);
     doc.sections.push({ title: 'Assembly', after: true, items: [...asm, 'Weave in all remaining ends.'] });
   }
   return doc;

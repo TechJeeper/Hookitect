@@ -61,7 +61,7 @@ export function sanitize(raw) {
     title: str(o.title, 80).trim() || 'Untitled design', by: str(o.by, 60), about: str(o.about, 600),
     tags: arr(o.tags, 8).map(t => str(t, 20).trim()).filter(Boolean),
     terms: pick(o.terms, ['US', 'UK'], 'US'),
-    gauge: { yarn: int(g.yarn, 0, 7, 4), st: num(g.st, 2, 60, 16), rows: num(g.rows, 2, 70, 18), hook: num(g.hook, 0.5, 30, 5) },
+    gauge: { yarn: int(g.yarn, 0, 7, 4), st: num(g.st, 2, 60, 16), rows: num(g.rows, 2, 70, 18), hook: num(g.hook, 0.5, 30, 5), ...(['hdc', 'dc'].includes(g.in) ? { in: g.in } : {}) },
     colors, custom, parts, bg: /^#[0-9a-f]{6}$/i.test(o.bg) ? o.bg.toLowerCase() : '#ffc933',
   };
 }
@@ -78,16 +78,16 @@ export function unpackRow(v, lookup = idLookup([])) {
   return { seq: parseSeq(str(a[0], 4000), lookup), c: a[1] ?? 0, x: a[2] ?? 1, note: a[3] ?? '' };
 }
 export function pack(d) {
-  return [d.title, d.by, d.about, d.tags, d.terms === 'UK' ? 1 : 0, [d.gauge.yarn, d.gauge.st, d.gauge.rows, d.gauge.hook],
+  return [d.title, d.by, d.about, d.tags, d.terms === 'UK' ? 1 : 0, [d.gauge.yarn, d.gauge.st, d.gauge.rows, d.gauge.hook, ...(d.gauge.in ? [d.gauge.in] : [])],
     d.colors.map(c => [c.name, c.hex.slice(1)]), d.custom.map(c => [c.id.slice(1), c.name, c.abbr, c.parts.map(p => [p.s, p.n]), c.how, c.look, c.text, c.h ?? 0]),
     d.parts.map(p => [p.name, p.mode === 'flat' ? 1 : p.form === 'square' ? 2 : 0, p.start.type === 'tube' ? 1 : 0, p.start.n, p.join === 'join' ? 1 : 0, p.stuff, p.flip ? 1 : 0, p.pair ? 1 : 0, p.pos, p.rot, p.rows.map(packRow)]), d.bg.slice(1)];
 }
 export function unpack(a) {
   if (!Array.isArray(a) || !Array.isArray(a[8])) throw new Error('bad shape');
   const custom = arr(a[7], 40).map(c => ({ id: '~' + c[0], name: c[1], abbr: c[2], parts: arr(c[3], 12).map(p => ({ s: p[0], n: p[1] })), how: c[4], look: c[5], text: c[6], ...(c[7] ? { h: c[7] } : {}) }));
-  const look = idLookup(custom.filter(c => typeof c.id === 'string')), g = arr(a[5], 4);
+  const look = idLookup(custom.filter(c => typeof c.id === 'string')), g = arr(a[5], 5);
   return sanitize({
-    title: a[0], by: a[1], about: a[2], tags: a[3], terms: a[4] ? 'UK' : 'US', gauge: { yarn: g[0], st: g[1], rows: g[2], hook: g[3] },
+    title: a[0], by: a[1], about: a[2], tags: a[3], terms: a[4] ? 'UK' : 'US', gauge: { yarn: g[0], st: g[1], rows: g[2], hook: g[3], in: g[4] },
     colors: arr(a[6], 12).map(c => ({ name: c[0], hex: '#' + c[1] })), custom,
     parts: arr(a[8], 16).map(p => ({ name: p[0], mode: p[1] === 1 ? 'flat' : 'round', form: p[1] === 2 ? 'square' : 'round', start: { type: p[2] ? 'tube' : 'ring', n: p[3] }, join: p[4] ? 'join' : 'spiral', stuff: p[5], flip: !!p[6], pair: !!p[7], pos: p[8], rot: p[9], rows: arr(p[10], 200).map(r => unpackRow(r, look)) })),
     bg: '#' + a[9],
@@ -112,6 +112,27 @@ export async function decode(text) {
   if (!m) throw new Error('That doesn’t look like a Hookitect code. Codes start with HOOK1.');
   try { return unpack(JSON.parse(new TextDecoder().decode(await pipe(unb64(m[1]), new DecompressionStream('deflate'), MAX_JSON)))); }
   catch { throw new Error('This code is incomplete or damaged. Ask for it again and copy the whole thing.'); }
+}
+
+// ---------- backups: every saved design in one file or code ----------
+export const BACKUP = 'HOOKB1.';
+const joinLines = t => String(t).replace(/(?<=[A-Za-z0-9_-]{20,})\s*\n\s*(?=[A-Za-z0-9_-]+)/g, '');
+export const isBackup = t => /HOOKB1\./.test(t) || /^\s*\{[\s\S]{0,80}"app"\s*:\s*"Hookitect"/.test(t);
+export const backupFile = list => JSON.stringify({ app: 'Hookitect', kind: 'backup', version: 1, saved: new Date().toISOString(), designs: list }, null, 1);
+export async function backupCode(list) { return BACKUP + b64(await pipe(new TextEncoder().encode(JSON.stringify(list)), new CompressionStream('deflate'))); }
+// Returns [{id, t, p}] with every design checked. Designs that can't be read are counted, not hidden.
+export async function readBackup(text) {
+  let raw;
+  try {
+    const m = /HOOKB1\.([A-Za-z0-9_-]+)/.exec(joinLines(text));
+    raw = m ? JSON.parse(new TextDecoder().decode(await pipe(unb64(m[1]), new DecompressionStream('deflate'), 20_000_000))) : JSON.parse(text).designs;
+  } catch { throw new Error('This backup is incomplete or damaged. Try the file, or copy the whole code again.'); }
+  if (!Array.isArray(raw)) throw new Error('This file isn’t a Hookitect backup.');
+  const list = []; let bad = 0;
+  for (const e of raw.slice(0, 1000)) {
+    try { list.push({ id: /^[a-z0-9]{6,24}$/.test(e.id) ? e.id : null, t: num(e.t, 0, Date.now(), Date.now()), p: pack(unpack(e.p)) }); } catch { bad++; }
+  }
+  return { list, bad: bad + Math.max(0, raw.length - 1000) };
 }
 
 // ---------- design code hidden inside a PNG text chunk ----------

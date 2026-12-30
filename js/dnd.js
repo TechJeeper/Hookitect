@@ -13,9 +13,9 @@ export function initDnd({ onMove, onDrop, onEnd }) {
     if (!d || e.pointerId !== d.id) return;
     if (!d.live) {
       if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6) return;
-      if (d.touch) { // a swipe along the list's own direction is a scroll, not a drag
+      if (d.touch) { // a swipe along the list's own direction is a scroll, not a drag. Strips let slanted drags through, since rows sit below them
         const dx = Math.abs(e.clientX - d.x), dy = Math.abs(e.clientY - d.y), pan = getComputedStyle(d.el).touchAction;
-        if ((pan === 'pan-y' && dy > dx) || (pan === 'pan-x' && dx > dy)) { d = null; return; }
+        if ((pan === 'pan-y' && dy > dx) || (pan === 'pan-x' && dx > dy * 1.7)) { d = null; return; }
       }
       d.live = true; d.payload = JSON.parse(d.el.dataset.drag);
       const src = d.el.dataset.ghost ? d.el.closest(d.el.dataset.ghost) : d.el, r = src.getBoundingClientRect(), g = src.cloneNode(true);

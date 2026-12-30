@@ -2,11 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { STITCHES, stitchMap, deriveCustom } from '../js/stitches.js';
-import { parseSeq, formatSeq, lookupFor } from '../js/notation.js';
-import { compilePart, layoutPart, shapeRow, resolveSeq, mainStitch } from '../js/engine.js';
-import { sanitize, encode, decode, pack, unpack, newPart, pngWithText, codeFromPng } from '../js/codec.js';
-import { TEMPLATES, SHAPES, ballRows } from '../js/templates.js';
+import { parseSeq, statedCount, formatSeq, lookupFor } from '../js/notation.js';
+import { compilePart, layoutPart, shapeRow, squareRow, resolveSeq, mainStitch, tally } from '../js/engine.js';
+import { backupFile, backupCode, readBackup, isBackup, sanitize, encode, decode, pack, unpack, newPart, pngWithText, codeFromPng } from '../js/codec.js';
+import { isBlank, TEMPLATES, SHAPES, ballRows } from '../js/templates.js';
 import { buildPattern, toText, toHtml, analyse } from '../js/pattern.js';
+import { colorName, autoNamed } from '../js/colors.js';
 
 const sm = stitchMap({ custom: [] }), G = { st: 16, rows: 18 };
 const P = t => parseSeq(t, lookupFor(sm, 'US'));
@@ -24,9 +25,9 @@ test('every template and shape is error-free and lays out finitely', () => {
     for (const s of L.strips) for (const v of [...s.a, ...s.b].flat()) assert.ok(Number.isFinite(v), p.name);
   }
 });
-test('solid square gains eight stitches a round', () => {
+test('solid square gains sixteen stitches a round', () => {
   const p = TEMPLATES.find(t => t.id === 'square').make().parts[0];
-  assert.deepEqual(counts(p).slice(1), [12, 20, 28, 36, 44, 52]);
+  assert.deepEqual(counts(p).slice(1), [20, 36, 52, 68, 84, 100]);
 });
 test('shapeRow hits its target for any count', () => {
   for (let n = 1; n <= 90; n++) for (const d of [-9, -6, -4, -1, 1, 4, 6, 9]) for (const s of ['sc', 'hdc', 'dc']) {
@@ -49,7 +50,7 @@ test('fill leaves a remainder that is reported', () => {
 test('row repeats expand and compress in the text', () => {
   const d = TEMPLATES.find(t => t.id === 'ripple').make(), c = compilePart(d.parts[0], sm);
   assert.equal(c.rows.length - 1, 24); assert.ok(c.rows.every(r => r.count === 64));
-  assert.match(toText(buildPattern(d)), /Rows 9–24: Repeat Rows 1–8 2 more times/);
+  assert.match(toText(buildPattern(d)), /Rows 9–24: Change to Coral\. Repeat Rows 1–8 2 more times/);
 });
 test('custom stitches derive their counts', () => {
   const parts = [{ s: 'dc', n: 3 }];
@@ -101,8 +102,76 @@ test('offline list holds every file the app needs, and the manifest points at re
     if (i.src.endsWith('.png')) { const b = readFileSync(file); assert.equal(`${b.readUInt32BE(16)}x${b.readUInt32BE(20)}`, i.sizes, i.src); }
   }
 });
+test('backups restore every design by file and code, without replacing anything', async () => {
+  const mem = new Map(); globalThis.localStorage = { getItem: k => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) };
+  const { store } = await import('../js/store.js'), titles = () => store.list().map(x => x.title).sort();
+  for (const t of TEMPLATES.slice(0, 3)) { store.open(t.make()); store.save(); }
+  const before = titles(), list = store.backup(), id = store.id; assert.equal(list.length, 3);
+  for (const text of [backupFile(list), await backupCode(list), 'my backup\n' + (await backupCode(list)).replace(/(.{76})/g, '$1\n')]) {
+    assert.ok(isBackup(text)); mem.clear(); store.open(TEMPLATES[7].make());
+    const r = await readBackup(text); assert.equal(r.bad, 0); assert.deepEqual(store.restore(r.list), { added: 3, same: 0 }); assert.deepEqual(titles(), before);
+    assert.deepEqual(store.restore(r.list), { added: 0, same: 3 });
+  }
+  store.openSaved(id); store.commit(d => { d.title = 'Changed since'; });
+  assert.deepEqual(store.restore(list), { added: 1, same: 2 }); assert.ok(titles().includes('Changed since') && titles().includes(before.find(t => t === 'Weekend beanie')));
+  const odd = await readBackup(JSON.stringify({ app: 'Hookitect', designs: [null, { id: '__proto__', p: list[0].p, t: 1e99 }, { p: 'x' }] })); assert.equal(odd.bad, 2); assert.equal(odd.list[0].id, null);
+  const code = await backupCode(list); await assert.rejects(readBackup(code.slice(0, -40))); await assert.rejects(readBackup('{"app":"Hookitect"}'));
+  assert.ok(!isBackup(await encode(TEMPLATES[0].make())));
+});
+test('starting from scratch is empty, and never loses the design that was open', async () => {
+  const mem = new Map(); globalThis.localStorage = { getItem: k => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) };
+  const { store } = await import('../js/store.js'); store.saved = true; // forget what earlier tests left open
+  const shared = TEMPLATES[1].make(); shared.title = 'From a friend'; store.open(shared); assert.equal(store.list().length, 0);
+  store.scratch(); assert.ok(isBlank(store.d)); assert.deepEqual(store.list().map(x => x.title), ['From a friend']); assert.equal(store.backup().length, 1);
+  store.boot(); assert.ok(isBlank(store.d)); // still empty after a reload
+  store.open(TEMPLATES[0].make()); store.scratch(); assert.equal(store.list().length, 1); // untouched templates aren't kept
+  const c = compilePart(store.d.parts[0], stitchMap(store.d)); assert.equal(c.total, 0); assert.equal(c.issues.length, 0);
+});
 test('UK terms rename stitches consistently', () => {
   const d = TEMPLATES[0].make(); d.terms = 'UK'; const t = toText(buildPattern(d));
   assert.match(t, /6 dc into the ring/); assert.doesNotMatch(t, /\bsc\b|single crochet/);
   const names = STITCHES.map(s => s.ukAbbr); assert.equal(new Set(names).size, names.length);
+});
+test('rows can be typed the way published patterns write them', () => {
+  const look = lookupFor(sm, 'US'), t = s => formatSeq(parseSeq(s, look), id => sm.get(id).abbr);
+  for (const [a, b] of [
+    ['sc2tog', 'dec'], ['[sc 3, inc] 4 times', '[3 sc, inc] x4'], ['sc in each st across', 'sc *'], ['2 sc in each st around (12)', 'inc *'], ['1 sc in each st around', 'sc *'],
+    ['Rnd 3: *Sc in next st, 2 sc in next st; rep from * around. (18)', '[sc, inc] *'], ['(sc in next 4 sts, 2 sc in next st) 6 times (36)', '[4 sc, inc] x6'], ['sc in next 5 sts, sc2tog, sc in each st across', '5 sc, dec, sc *'],
+    ['Row 2: Ch 1, turn. Sc in each st across. (25 sts)', 'sc *'], ['Make 6 sc into the magic loop.', '6 sc'], ['(3 sc, dec) x 6. (24 sts)', '[3 sc, dec] x6'], ['Dec around x 6.', 'dec x6'], ['(sc, sc inc, sc) repeat around', '[sc, inc, sc] *'],
+    ['1 sc, 1 increase, [2 sc, 1 increase] x5, 1 sc', 'sc, inc, [2 sc, inc] x5, sc'], ['[2 dc in next st, dc in next 4 sts] around', '[dcinc, 4 dc] *'], ['3 dc in same st, dc in next 2 sts', 'dcinc3, 2 dc'], ['2 inc, 4 sc', '2 inc, 4 sc'], ['30 sc', '30 sc'], ['sl st 3', '3 slst'], ['sl st in next 3 sts', '3 slst'], ['sl st around', 'slst *'], ['*sc 2, sc2tog* repeat 6 times', '[2 sc, dec] x6'], ['*sc, inc* x 6', '[sc, inc] x6'], ['*sc, inc* around', '[sc, inc] *'], ['BLO sc around', 'blsc *'], ['sc in BLO around', 'blsc *'], ['sc blo around', 'blsc *'], ['[3 dc, (2 dc, ch 2, 2 dc) in ch-2 sp] x4', '[3 dc, corner] x4'], ['[sc, inc] 3x', '[sc, inc] x3'], ['(sc 1, inc)3', '[sc, inc] x3'], ['sc12', '12 sc'], ['sc around, join with sl st', 'sc *'], ['inc3, 2 sc', 'inc3, 2 sc'], ['[dcdec, slst] x3', '[dcdec, slst] x3'], ['sc 3@B', '3 sc@B'],
+  ]) assert.equal(t(a).replace(/^6 dec$/, 'dec x6'), b, a);
+  for (const bad of ['foo', '[sc, inc', 'sc foo']) assert.throws(() => t(bad));
+});
+test('squares grow correctly from any starting round', () => {
+  for (const [first, s, up] of [['[3 dc, 2 ch] x4', 'dc', 16], ['12 sc', 'sc', 8]]) {
+    const rows = [{ seq: parseSeq(first, lookupFor(sm, 'US')), c: 0, x: 1 }], part = () => newPart({ form: 'square', join: 'join', start: { type: 'ring', n: 12 }, rows });
+    for (let i = 0; i < 6; i++) { const n = counts(part()).at(-1); rows.push({ seq: squareRow(rows.at(-1), n, s), c: 0, x: 1 }); const c = compilePart(part(), sm); assert.equal(c.rows.at(-1).count, n + up); assert.equal(c.issues.length, 0); }
+  }
+});
+test('patterns only ask for stuffing, stitches and colors that make sense', () => {
+  const text = id => toText(buildPattern(TEMPLATES.find(t => t.id === id).make()));
+  assert.ok(!/stuff/i.test(text('beanie'))); assert.match(text('toadstool'), /Toy stuffing/); assert.match(text('ripple'), /begin it like Row 2/); assert.match(text('coaster'), /Round 5: [^\n]*\[slst, sk/); assert.ok(!/Round 5: [^\n]*Ch \d, \[slst/.test(text('coaster')));
+  assert.match(colorName('#1f4fd0') + colorName('#0000ff'), /blue.*blue/i); assert.equal(colorName('#ec4b3c', ['Tomato']), 'Tomato 2'); assert.ok(autoNamed('Tomato') && !autoNamed('Grandma’s wool'));
+});
+test('a swatch gives its own size back in every stitch', () => {
+  for (const [s, tall] of [['sc', 1], ['hdc', 1.5], ['dc', 2]]) {
+    const p = newPart({ mode: 'flat', start: { type: 'chain', n: 13 }, rows: [{ seq: P(s + ' *'), c: 0, x: 7, note: '' }] }), z = layoutPart(compilePart(p, sm), p, { st: 13, rows: 7 * tall }).size;
+    assert.ok(Math.abs(z.w - 10) < 0.3 && Math.abs(z.h - 10) < 0.6, s + JSON.stringify(z));
+  }
+  const d = sanitize({ gauge: { yarn: 4, st: 13, rows: 14, hook: 5, in: 'dc' }, parts: [newPart({ rows: [{ seq: P('6 sc'), c: 0, x: 1 }] })] });
+  assert.match(toText(buildPattern(d)), /13 stitches and 7 rows of double crochet/); assert.deepEqual(unpack(pack(d)), d);
+});
+test('patterns count the way makers do, and explain every stitch', () => {
+  const sq = toText(buildPattern(TEMPLATES.find(t => t.id === 'square').make()));
+  assert.match(sq, /12 sts and 4 ch-2 spaces/); assert.match(sq, /28 sts and 4 ch-2 spaces/); for (const w of [/Double crochet \(dc\): /, /Slip stitch \(slst\): /, /Chain \(ch\): /, /To change color/]) assert.match(sq, w); assert.doesNotMatch(sq, /Chain 1\./);
+  const ring = toText(buildPattern(sanitize({ parts: [newPart({ rows: [{ seq: P('inc *'), c: 0, x: 1 }] })] }))); assert.match(ring, /Round 1: 12 sc into the ring\. \(12\)/); assert.match(ring, /Single crochet \(sc\): /);
+  assert.equal(statedCount('[sc, inc] x 6 (30)'), 30); assert.equal(statedCount('(3 sc, dec) x 6. (24 sts)'), 24); assert.equal(statedCount('[sc, inc] x6'), null);
+});
+test('charts join decreases at the top and increases at the base', () => {
+  const at = q => compilePart(newPart({ rows: [{ seq: P('12 sc'), c: 0, x: 1 }, { seq: P(q), c: 0, x: 1 }] }), sm).rows[2].legs;
+  const d = at('dec *'), i = at('inc *'); assert.equal(d[0].cb, d[1].cb); assert.notEqual(d[1].cb, d[2].cb); assert.equal(i[0].ca, i[1].ca); assert.notEqual(i[1].ca, i[2].ca);
+});
+test('a row left with no stitches still draws', () => {
+  const p = newPart({ mode: 'flat', start: { type: 'chain', n: 12 }, rows: ['sc *', 'sk *'].map(q => ({ seq: P(q), c: 0, x: 1 })) }), l = layoutPart(compilePart(p, sm), p, G);
+  assert.ok(l.strips.every(s => [...s.a, ...s.b].flat().every(Number.isFinite)));
 });

@@ -15,7 +15,7 @@ function strands(base) {
   const vee = (y0, y1, z = 0) => { for (const m of [-1, 1]) add([[0.05 * m, y0 - 0.12, 0], [0.13 * m, y0 + (y1 - y0) * 0.35, 0.17 + z], [0.33 * m, y0 + (y1 - y0) * 0.75, 0.15 + z], [0.4 * m, y1 + 0.02, 0]], R * 1.15); };
   const top = (y, z = 0) => add([[-0.52, y, z], [0, y - 0.06, 0.13 + z], [0.52, y, z]], R, 6);
   const post = (y1, wraps, z = 0) => {
-    for (const p of [0, Math.PI]) add(Array.from({ length: 7 }, (_, i) => { const t = i / 6; return [0.19 * Math.sin(p + t * 5), -0.08 + (y1 + 0.08) * t, z + 0.13 * Math.cos(p + t * 5)]; }), R * 1.35, 12);
+    for (const p of [0, Math.PI]) add(Array.from({ length: 7 }, (_, i) => { const t = i / 6; return [0.25 * Math.sin(p + t * 5), -0.08 + (y1 + 0.08) * t, z + 0.13 * Math.cos(p + t * 5)]; }), R * 1.6, 12);
     for (let i = 1; i <= wraps; i++) { const y = (y1 * i) / (wraps + 1); add([[-0.34, y - 0.14, z], [0, y, z + 0.38], [0.34, y + 0.14, z]], R, 5); }
   };
   const bulb = (n, z, spread) => { for (let i = 0; i < n; i++) { const x = n > 1 ? (i / (n - 1) - 0.5) * spread : 0; add([[x * 0.3, 0, 0], [x, H * 0.28, z * (1 - x * x * 0.7)], [x, H * 0.66, z * (1 - x * x * 0.7)], [x * 0.3, H * 0.95, 0.05]], R * 1.1, 8); } };
@@ -112,7 +112,8 @@ export class Stage {
       for (const g of [p.group, p.twin?.children[0]]) if (g) { g.position.set(...it.pos); g.rotation.set(...it.rot.map(a => a * Math.PI / 180)); }
     });
     while (this.parts.length > items.length) this.drop(this.parts.pop());
-    const box = new THREE.Box3().setFromObject(this.root); this.box = box;
+    const was = this.box, box = new THREE.Box3().setFromObject(this.root); this.box = box; this.grew = !!was && !was.isEmpty() && !box.isEmpty() && !was.equals(box) ? was : null;
+    if (this.pool) this.pool.visible = this.contact.visible = !box.isEmpty();
     if (!box.isEmpty()) {
       const c = box.getCenter(V(0, 0, 0)), r = this.radius = Math.max(2, box.getSize(V(0, 0, 0)).length() / 2);
       this.floor.position.y = box.min.y - 0.02;
@@ -185,13 +186,19 @@ export class Stage {
       }
     } this.dirty = true;
   }
+  // Keep the whole piece in view as it changes size. If the person has turned or zoomed the view, keep their angle and closeness.
+  follow() {
+    const was = this.grew; this.grew = null; if (!was) return; if (!this.userMoved) return this.frame();
+    const size = b => Math.max(1, b.getSize(V(0, 0, 0)).length()), k = size(this.box) / size(was), c = this.controls, off = this.camera.position.clone().sub(c.target);
+    c.target.add(this.box.getCenter(V(0, 0, 0)).sub(was.getCenter(V(0, 0, 0)))); this.camera.position.copy(c.target).addScaledVector(off, k); c.update(); this.dirty = true;
+  }
   frame(front = false) {
     if (!this.box || this.box.isEmpty()) return;
     const c = this.box.getCenter(V(0, 0, 0)), s = this.box.getSize(V(0, 0, 0)), a = this.camera.aspect, t = Math.tan(this.camera.fov * Math.PI / 360);
     const w = Math.hypot(s.x, s.z * 0.5), flat = s.y < Math.max(s.x, s.z) * 0.35;
-    const d = Math.max((flat ? s.z * 0.9 + s.y : s.y) / 2 / t, w / 2 / t / a) * 1.22 + s.z / 2;
+    const d = Math.max((flat ? s.z * 0.9 + s.y : s.y) / 2 / t, w / 2 / t / a) * 1.22 + s.z / 2, near = this.mini || this.closeUp ? 0 : 8;
     const dir = flat ? V(0.18, 0.95, 0.75) : front ? V(0, 0.05, 1) : s.z < s.y * 0.15 ? V(0.22, 0.1, 1) : V(0.28, 0.3, 1);
-    this.controls.target.copy(c); this.camera.position.copy(c).addScaledVector(dir.normalize(), d); this.camera.near = d / 100; this.camera.far = d * 20; this.camera.updateProjectionMatrix(); this.controls.update(); this.dirty = true;
+    this.controls.target.copy(c); this.camera.position.copy(c).addScaledVector(dir.normalize(), Math.max(d, near)); this.camera.near = d / 100; this.camera.far = d * 20; this.camera.updateProjectionMatrix(); this.controls.update(); this.dirty = true;
   }
   hit(x, y) {
     const r = this.renderer.domElement.getBoundingClientRect(); if (x < r.left || x > r.right || y < r.top || y > r.bottom) return null;
@@ -206,7 +213,7 @@ export class Stage {
     const helper = this.gizmo?.getHelper(), vis = [this.rings.visible, helper?.visible], size = this.renderer.getSize(new THREE.Vector2()), pr = this.renderer.getPixelRatio(), pos = this.camera.position.clone(), tgt = this.controls.target.clone(), asp = this.camera.aspect;
     this.rings.visible = false; if (helper) helper.visible = false;
     this.renderer.setPixelRatio(1); this.renderer.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
-    const dir = pos.clone().sub(tgt).normalize(), keep = this.userMoved; this.frame(); if (keep) { const d = this.camera.position.distanceTo(this.controls.target); this.camera.position.copy(this.controls.target).addScaledVector(dir, d); this.camera.lookAt(this.controls.target); }
+    const dir = pos.clone().sub(tgt).normalize(), keep = this.userMoved; this.closeUp = true; this.frame(); this.closeUp = false; if (keep) { const d = this.camera.position.distanceTo(this.controls.target); this.camera.position.copy(this.controls.target).addScaledVector(dir, d); this.camera.lookAt(this.controls.target); }
     this.renderer.render(this.scene, this.camera);
     const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(this.renderer.domElement, 0, 0);
     this.rings.visible = vis[0]; if (helper) helper.visible = vis[1];

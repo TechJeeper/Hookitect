@@ -24,22 +24,22 @@ export const SHAPES = [
   { id: 'tube', name: 'Tube', tip: 'Arms, legs, stems', make: () => tube('Tube', 3, 10) },
   { id: 'cone', name: 'Cone', tip: 'Beaks, horns, party hats', make: () => newPart({ name: 'Cone', stuff: 0.3, rows: rows(['sc *', 'sc *', ...Array.from({ length: 6 }, (_, k) => [[seg(k, 'inc')], ['sc *']]).flat().map(x => (Array.isArray(x) ? x[0] : x))]) }) },
   { id: 'disc', name: 'Circle', tip: 'Coasters, bases, ears', make: () => newPart({ name: 'Circle', rows: rows(['sc *', ...Array.from({ length: 6 }, (_, k) => seg(k, 'inc'))]) }) },
-  { id: 'square', name: 'Square', tip: 'Motifs worked from the centre', make: () => square(4) },
+  { id: 'square', name: 'Square', tip: 'Motifs worked from the center', make: () => square(4) },
   { id: 'panel', name: 'Panel', tip: 'Scarves, blankets, straps', make: () => newPart({ name: 'Panel', mode: 'flat', start: { type: 'chain', n: 20 }, rows: rows([['sc *', 0, 12]]) }) },
 ];
 
 function square(n, colors = [0]) {
-  const out = [['12 dc', colors[0]]];
-  for (let k = 2; k <= n; k++) { // each round: corner sits over the middle of the previous corner
-    const c = colors[(k - 1) % colors.length], side = (k - 1) * 2;
-    if (k === 2) out.push(['[dcinc3, 2 dc] *', c]);
-    else out.push([`${k - 2 === 1 ? '' : k - 2 + ' '}dc, dcinc3, [${side} dc, dcinc3] x3, ${side - (k - 2)} dc`.replace(/^dc/, '1 dc'), c]);
-  }
+  const out = [['[3 dc, 2 ch] x4', colors[0]]];
+  for (let k = 2; k <= n; k++) out.push([`[${2 * k - 1} dc, corner${k > 2 ? `, ${2 * k - 4} dc` : ''}] *`, colors[(k - 1) % colors.length]]);
   return newPart({ name: 'Square', form: 'square', start: { type: 'ring', n: 12 }, join: 'join', rows: rows(out) });
 }
 
 const D = o => sanitize({ colors: DEFAULT_COLORS, ...o });
 const col = (...a) => a.map(([name, hex]) => ({ name, hex }));
+
+// Nothing on the workspace yet
+export const scratch = () => sanitize({ colors: DEFAULT_COLORS, gauge: { yarn: 4, st: 14, rows: 16, hook: 5 }, parts: [newPart({ name: 'Part 1', stuff: 0.5 })] });
+export const isBlank = d => d.parts.length === 1 && !d.parts[0].rows.length && d.parts[0].start.type === 'ring';
 
 export const TEMPLATES = [
   { id: 'toadstool', name: 'Toadstool', kind: 'Toy, 2 parts', bg: '#ffc933', make: () => D({
@@ -48,7 +48,7 @@ export const TEMPLATES = [
       newPart({ name: 'Cap', flip: true, stuff: 0.75, pos: [0, 5.4, 0], rows: rows([
         'sc *', 'inc *', '[sc, inc] *', '[2 sc, inc] *', '[3 sc, inc] *', '[bob@B, 3 sc, inc] *', '[5 sc, inc] *', 'sc *', '[6 sc, bob@B] *', ['sc *', 0, 2], '[3 sc, bob@B, 3 sc] *', 'sc *',
         ['[5 blsc, dec] *', 1, 1, 'Join Cream. The back loop ridge makes the rim.'], ['[4 sc, dec] *', 1], ['[3 sc, dec] *', 1], ['[2 sc, dec] *', 1]]) }),
-      newPart({ name: 'Stem', stuff: 0.6, pos: [0, 0, 0], rows: rows([['sc *', 1], ['inc *', 1], ['[sc, inc] *', 1], ['[2 sc, inc] *', 1], ['blsc *', 1], ['sc *', 1, 3], ['[6 sc, dec] *', 1], ['sc *', 1, 5, 'Stuff firmly. Leave a long tail to sew to the cap.']]) }),
+      newPart({ name: 'Stem', stuff: 0.6, pos: [0, 0, 0], rows: rows([['sc *', 1], ['inc *', 1], ['[sc, inc] *', 1], ['[2 sc, inc] *', 1], ['blsc *', 1], ['sc *', 1, 3], ['[6 sc, dec] *', 1], ['sc *', 1, 5]]) }),
     ] }) },
   { id: 'bear', name: 'Teddy', kind: 'Toy, 8 parts', bg: '#8fd3e8', make: () => D({
     title: 'Pocket teddy', about: 'A classic first toy: simple balls and tubes, sewn together.', tags: ['amigurumi', 'bear', 'toy'], bg: '#8fd3e8',
@@ -58,7 +58,7 @@ export const TEMPLATES = [
       newPart({ name: 'Ear', pair: true, stuff: 0.3, pos: [4.1, 14.6, 0], rot: [0, 0, 145], rows: rows(['sc *', 'inc *', '[sc, inc] *', ['sc *', 0, 2]]) }),
       newPart({ name: 'Arm', pair: true, stuff: 0.6, pos: [6.3, 2.6, 1.6], rot: [-14, 0, 42], rows: rows(['sc *', 'inc *', ['sc *', 0, 8]]) }),
       newPart({ name: 'Leg', pair: true, stuff: 0.6, pos: [3.1, 1.5, 7], rot: [-90, 0, 14], rows: rows([['sc *', 1], ['inc *', 1], '[5 sc, inc] *', ['sc *', 0, 6]]) }),
-      newPart({ name: 'Muzzle', stuff: 0.4, pos: [0, 9.3, 5.1], rot: [-90, 0, 0], rows: rows([['sc *', 1], ['inc *', 1], ['[sc, inc] *', 1], ['sc *', 1, 1, 'Leave a tail for sewing.']]) }),
+      newPart({ name: 'Muzzle', stuff: 0.4, pos: [0, 9.3, 5.1], rot: [-90, 0, 0], rows: rows([['sc *', 1], ['inc *', 1], ['[sc, inc] *', 1], ['sc *', 1]]) }),
       newPart({ name: 'Nose', stuff: 0.4, pos: [0, 9.9, 5.6], rot: [-90, 0, 0], rows: rows([['sc *', 2], ['sc *', 2]]) }),
       newPart({ name: 'Eye', pair: true, stuff: 0.4, pos: [1.9, 11.3, 4.5], rot: [-80, 0, -24], rows: rows([['sc *', 2], ['sc *', 2]]) }),
     ] }) },
@@ -82,6 +82,6 @@ export const TEMPLATES = [
     title: 'Catch-all basket', about: 'A flat base, a back loop turn and straight sides.', tags: ['basket', 'home'], bg: '#ff9d66',
     colors: col(['Denim', '#2f5d8c'], ['Chalk', '#f7f2e8']), gauge: { yarn: 5, st: 13, rows: 14, hook: 6 },
     parts: [newPart({ name: 'Basket', rows: rows(['sc *', 'inc *', '[sc, inc] *', '[2 sc, inc] *', '[3 sc, inc] *', '[4 sc, inc] *', '[5 sc, inc] *', '[6 sc, inc] *', 'blsc *', ['sc *', 0, 5], ['sc *', 1, 4], ['[3 sc, puff] *', 1], ['sc *', 0, 2]]) })] }) },
-  { id: 'round', name: 'Blank, in the round', kind: 'Starts with a magic ring', bg: '#ffc933', make: () => D({ title: 'Untitled design', parts: [newPart({ name: 'Part 1', stuff: 0.5, rows: rows(['sc *', 'inc *']) })] }) },
-  { id: 'flat', name: 'Blank, back and forth', kind: 'Starts with a chain', bg: '#8fd3e8', make: () => D({ title: 'Untitled design', bg: '#8fd3e8', parts: [newPart({ name: 'Part 1', mode: 'flat', start: { type: 'chain', n: 16 }, rows: rows([['sc *', 0, 4]]) })] }) },
+  { id: 'round', name: 'Starter, in the round', kind: 'Starts with a magic ring', bg: '#ffc933', make: () => D({ title: 'Untitled design', parts: [newPart({ name: 'Part 1', stuff: 0.5, rows: rows(['sc *', 'inc *']) })] }) },
+  { id: 'flat', name: 'Starter, back and forth', kind: 'Starts with a chain', bg: '#8fd3e8', make: () => D({ title: 'Untitled design', bg: '#8fd3e8', parts: [newPart({ name: 'Part 1', mode: 'flat', start: { type: 'chain', n: 16 }, rows: rows([['sc *', 0, 4]]) })] }) },
 ];

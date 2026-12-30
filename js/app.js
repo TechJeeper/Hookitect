@@ -1,18 +1,19 @@
 import { STITCHES, stitchMap, abbrOf, nameOf, howOf, YARNS, METHODS, LOOKS, deriveCustom, describeCustom, BUILTIN } from './stitches.js';
-import { parseSeq, formatSeq, lookupFor } from './notation.js';
-import { compilePart, layoutPart, shapeRow, mainStitch, MAX_LEGS, unitSize } from './engine.js';
-import { encode, decode, newPart, pngWithText, codeFromPng, sanitize, unpack } from './codec.js';
-import { TEMPLATES, SHAPES } from './templates.js';
+import { parseSeq, statedCount, formatSeq, lookupFor } from './notation.js';
+import { compilePart, layoutPart, shapeRow, squareRow, mainStitch, MAX_LEGS, unitSize, tally } from './engine.js';
+import { encode, decode, backupFile, backupCode, readBackup, isBackup, newPart, pngWithText, codeFromPng, sanitize, unpack } from './codec.js';
+import { TEMPLATES, SHAPES, isBlank } from './templates.js';
 import { analyse, buildPattern, toText, toHtml, jsonLd } from './pattern.js';
 import { Stage } from './view3d.js';
 import { iconPath, chartSvg } from './chart.js';
 import { initDnd } from './dnd.js';
 import { initPwa } from './pwa.js';
+import { colorName, autoNamed } from './colors.js';
 import { cssBackdrop, paintBackdrop } from './backdrop.js';
 import { store } from './store.js';
 import { $, h, svg, I, pop, closePop, dialog, toast, stepper, download, copy, slug } from './ui.js';
 
-const ui = { part: 0, row: 0, tab: 'Stitches', view: '3d', arrange: null, step: null, typing: null };
+const ui = { part: 0, row: 0, fresh: true, bad: null, said: null, tab: 'Stitches', view: '3d', arrange: null, step: null, typing: null };
 let sm, comps = [], layouts = [], cache = new Map(), stage, playing = false;
 const D = () => store.d, P = () => D().parts[ui.part], studio = () => store.prefs.mode === 'studio';
 const icon = def => svg(iconPath(def), 28);
@@ -37,14 +38,14 @@ function compute() {
 }
 const backdrop = () => cssBackdrop(document.body, D().bg, $('#canvas').getBoundingClientRect());
 function refresh({ frame = false } = {}) {
-  const d = D(); ui.part = Math.min(ui.part, d.parts.length - 1); ui.row = Math.min(ui.row, P().rows.length - 1); ui.step = null; playing = false;
+  const d = D(); ui.part = Math.min(ui.part, d.parts.length - 1); ui.row = Math.min(Math.max(ui.row, 0), P().rows.length - 1); ui.step = null; playing = false;
   compute();
   backdrop();
   document.title = `${d.title} · Hookitect`;
   if (document.activeElement !== $('#title')) $('#title').value = d.title;
   $('#undo').disabled = !store.undo.length; $('#redo').disabled = !store.redo.length;
   const { w } = unitSize(d.gauge);
-  if (stage) { stage.setBackdrop(d.bg); stage.setParts(d.parts.map((p, i) => ({ key: layouts[i].key, layout: layouts[i].l, pos: p.pos, rot: p.rot, pair: p.pair, w })), d.colors.map(c => c.hex)); if (frame) { stage.userMoved = false; stage.frame(); } stage.arrange(ui.arrange ? ui.part : null, ui.arrange || 'translate'); }
+  if (stage) { if (stage.box?.isEmpty()) frame = true; stage.setBackdrop(d.bg); stage.setParts(d.parts.map((p, i) => ({ key: layouts[i].key, layout: layouts[i].l, pos: p.pos, rot: p.rot, pair: p.pair, w })), d.colors.map(c => c.hex)); if (frame) { stage.userMoved = false; stage.frame(); } else if (!ui.arrange) stage.follow(); stage.arrange(ui.arrange ? ui.part : null, ui.arrange || 'translate'); }
   draw();
 }
 // structured data for the open design, for browser tools and reader apps
@@ -61,8 +62,8 @@ function select(part, r, scroll) {
 
 // ---------- palette ----------
 const ROWKINDS = [
-  ['even', 'Even', 'Same count as before', 'M4 9h16M4 15h16'], ['inc', 'Wider', 'Adds 6, spread evenly', 'M8 16h8M4 8h16'], ['dec', 'Narrower', 'Removes 6, spread evenly', 'M4 16h16M8 8h8'],
-  ['stripe', 'Stripe', 'Next yarn color', 'M4 7h16M4 12h16M4 17h16'], ['double', 'Double', 'Increase in every stitch', 'M10 17h4M3 8h18'], ['loop', 'Repeat last 2', 'Work the last two again', 'M5 11a7 7 0 0 1 13-3M18 4v4h-4M19 13a7 7 0 0 1-13 3M6 20v-4h4'],
+  ['even', 'Even', 'Same count as before', 'M4 9h16M4 15h16'], ['inc', 'Wider', 'Adds stitches evenly', 'M8 16h8M4 8h16'], ['dec', 'Narrower', 'Removes stitches evenly', 'M4 16h16M8 8h8'],
+  ['stripe', 'Stripe', 'Next yarn color', 'M4 7h16M4 12h16M4 17h16'], ['double', 'Double', 'Increase in every stitch', 'M10 17h4M3 8h18'], ['loop', 'Repeat last 2', 'Work the two above again', 'M5 11a7 7 0 0 1 13-3M18 4v4h-4M19 13a7 7 0 0 1-13 3M6 20v-4h4'],
 ];
 const block = (drag, art, title, sub, onclick) => h('button', { class: 'block', drag, onclick, title: sub }, art, h('span', {}, h('b', {}, title), sub && h('small', {}, sub)));
 function renderPalette() {
@@ -79,24 +80,35 @@ function renderPalette() {
       !studio() && h('p', { class: 'hint', css: { 'margin-top': '14px' } }, 'Switch to Studio for post stitches, clusters, shells and more.'));
   }
   if (ui.tab === 'Rows') out.push(hint(`Drag between ${roundWord()}s. The stitch counts are worked out for you.`),
-    h('div', { class: 'grid wide' }, ROWKINDS.map(([k, n, s, p]) => block({ kind: 'new', k }, svg(p), n, s, () => addRow(k, ui.row + 1)))),
+    h('div', { class: 'grid wide' }, ROWKINDS.map(([k, n, s, p]) => block({ kind: 'new', k }, svg(p), n, s, () => addRow(k, ui.fresh ? undefined : ui.row + 1)))),
     h('h3', {}, 'Row counts'), hint('Drop on a row to work it that many times.'),
     h('div', { class: 'times' }, [1, 2, 3, 4, 5, 6, 8, 10, 12, 20].map(n => h('button', { class: 'block', drag: { kind: 'times', n }, onclick: () => setTimes(ui.row, n), 'aria-label': `Work selected row ${n} times` }, `× ${n}`))));
   if (ui.tab === 'Shapes') out.push(hint('Drop a ready-made shape onto the workspace, then change anything you like.'),
     h('div', { class: 'grid wide' }, SHAPES.map(s => block({ kind: 'shape', id: s.id }, svg({ ball: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16', tube: 'M8 20V7a4 4 0 0 1 8 0v13z', cone: 'M12 3l7 17H5z', disc: 'M12 7c5 0 9 2 9 5s-4 5-9 5-9-2-9-5 4-5 9-5', square: 'M4 4h16v16H4zM9 9h6v6H9z', panel: 'M4 6h16v12H4zM4 10h16M4 14h16' }[s.id]), s.name, s.tip, () => addShape(s.id)))));
   if (ui.tab === 'Gauge') {
-    const g = d.gauge, field = (label, k, lo, hi, step = 0.5) => h('label', {}, label, h('input', { type: 'number', min: lo, max: hi, step, value: g[k], onchange: e => { const v = parseFloat(e.target.value); if (v >= lo && v <= hi) commit(x => regauge(x, { ...x.gauge, [k]: v })); else e.target.value = g[k]; } }));
-    out.push(hint('Drop a yarn weight on the workspace. The model resizes to match.'), h('div', { class: 'grid wide' }, YARNS.map(y => h('button', { class: 'block', drag: { kind: 'gauge', id: y.id }, 'aria-pressed': String(g.yarn === y.id), onclick: () => setGauge(y.id), css: g.yarn === y.id ? { outline: '2.5px solid var(--hot)', 'outline-offset': '-2px' } : {} }, svg(`M4 12c5 ${-2 - y.id} 11 ${2 + y.id} 16 0`), h('span', {}, h('b', {}, `${y.id} ${y.name}`), h('small', {}, `${y.st} sts, ${y.hook} mm hook`))))),
-      h('div', { class: 'gform' }, h('h3', {}, 'My swatch'), hint('Per 10 cm / 4 in, in single crochet.'), h('div', { class: 'form' }, field('Stitches', 'st', 2, 60), field('Rows', 'rows', 2, 70), field('Hook, mm', 'hook', 0.5, 30, 0.25))));
+    const g = d.gauge, std = YARNS[g.yarn], own = g.st !== std.st || g.rows !== std.rows || g.hook !== std.hook, tall = { sc: 1, hdc: 1.5, dc: 2 }[g.in || 'sc'], lit = on => ({ 'aria-pressed': String(on), css: on ? { outline: '2.5px solid var(--hot)', 'outline-offset': '-2px' } : {} });
+    out.push(hint('How thick your yarn is. Thicker yarn makes everything bigger. Click one, or enter your own swatch below.'), h('div', { class: 'grid wide' }, YARNS.map(y => h('button', { class: 'block', drag: { kind: 'gauge', id: y.id }, onclick: () => setGauge(y.id), ...lit(!own && g.yarn === y.id) }, svg(`M4 12c5 ${-2 - y.id} 11 ${2 + y.id} 16 0`), h('span', {}, h('b', {}, `${y.id} ${y.name}`), h('small', {}, `${y.st} sts, ${y.hook} mm hook`))))),
+      h('h3', {}, 'My swatch'), h('div', { class: 'grid wide' }, h('button', { class: 'block', onclick: swatchDialog, ...lit(own) }, svg('M4 4h16v16H4zM4 9h4M4 14h4M9 4v4M14 4v4'), h('span', {}, h('b', {}, 'My swatch'), h('small', {}, `${+g.st.toFixed(1)} sts, ${+(g.rows / tall).toFixed(1)} rows of ${ab(g.in || 'sc')}`)))));
   }
-  if (ui.tab === 'Yarn') out.push(hint('Drop a color on a row, on a single stitch, or on the 3D model.'),
+  if (ui.tab === 'Yarn') out.push(hint(`Click a color to use it on the selected ${roundWord()}, or drop it on a ${roundWord()}, a stitch or the 3D model.`),
     h('div', { class: 'grid wide' }, d.colors.map((c, i) => h('div', { class: 'edit' }, block({ kind: 'color', c: i }, dot(i), c.name, null, () => ui.row >= 0 && setColor(ui.row, i)), ibtn('pen', `Edit ${c.name}`, e => colorPop(e.currentTarget, i), 'mini'))),
-      d.colors.length < 12 && h('button', { class: 'block', onclick: () => commit(x => { const pal = ['#f2a33a', '#3f8fd2', '#8c5bb5', '#2f9c95', '#f28fb1', '#4a2f27', '#d9d2c5', '#23304a', '#b8d04a']; x.colors.push({ name: `Color ${x.colors.length + 1}`, hex: pal[(x.colors.length - 3 + 9) % 9] }); }) }, svg(I.plus), h('b', {}, 'Add yarn'))));
+      d.colors.length < 12 && h('button', { class: 'block', onclick: () => commit(x => { const pal = ['#f2a33a', '#3f8fd2', '#8c5bb5', '#2f9c95', '#f28fb1', '#4a2f27', '#d9d2c5', '#23304a', '#b8d04a']; const hex = pal[(x.colors.length - 3 + 9) % 9]; x.colors.push({ name: colorName(hex, x.colors.map(c => c.name)), hex }); }) }, svg(I.plus), h('b', {}, 'Add yarn'))));
+  if (ui.tab === 'Yarn' && P().rows.length > 1) out.push(h('h3', {}, 'Whole part'), h('div', { class: 'grid wide' }, d.colors.map((c, i) => h('button', { class: 'block', onclick: () => { commit(x => x.parts[ui.part].rows.forEach(r => { if (r.seq) r.c = i; })); toast(`${P().name} is now ${c.name}`); } }, dot(i), h('span', {}, h('b', {}, `All ${c.name}`))))));
   const top = $('#pbody').scrollTop, left = $('#pbody').scrollLeft, same = $('#pbody').dataset.tab === ui.tab; $('#pbody').replaceChildren(...out.flat().filter(Boolean)); $('#pbody').dataset.tab = ui.tab; $('#pbody').scrollTop = same ? top : 0; $('#pbody').scrollLeft = same ? left : 0;
+  if (!same) { const on = $('#pbody [aria-pressed=true]'), t = $('#tab-' + ui.tab), box = $('#ptabs'); if (on && $('#pbody').scrollWidth > $('#pbody').clientWidth) $('#pbody').scrollLeft = on.offsetLeft - 40; if (t && box) box.scrollLeft = t.offsetLeft - 40; }
+}
+// Patterns quote gauge in whichever stitch they use, so take it in that stitch. Rows are kept as single crochet rows.
+function swatchDialog() {
+  const g = { ...D().gauge }, T = D().terms, tall = { sc: 1, hdc: 1.5, dc: 2 }; let s = g.in || 'sc'; const rows = h('input', { type: 'number', min: 1, max: 70, step: 0.5 }), show = () => { rows.value = +(g.rows / tall[s]).toFixed(1); }; show();
+  const st = h('input', { type: 'number', min: 2, max: 60, step: 0.5, value: +g.st.toFixed(1) }), hook = h('input', { type: 'number', min: 0.5, max: 30, step: 0.25, value: g.hook });
+  const dlg = dialog('My swatch', h('div', { class: 'form' }, h('p', { class: 'sub' }, 'Gauge is how many stitches and rows fit in 10 cm (4 in). Copy it from a pattern, or crochet a square a little bigger than that and count across the middle. It sets the size of everything you make.'),
+    h('label', {}, 'Measured in', h('select', { onchange: e => { s = e.target.value; show(); } }, Object.keys(tall).map(k => h('option', { value: k, selected: k === s }, nameOf(BUILTIN.get(k), T))))),
+    h('div', { class: 'two' }, h('label', {}, 'Stitches in 10 cm / 4 in', st), h('label', {}, 'Rows in 10 cm / 4 in', rows)), h('label', {}, 'Hook, mm', hook)),
+    [btn('Use this gauge', () => { const a = +st.value, b = +rows.value * tall[s], k = +hook.value; if (!(a >= 2 && a <= 60 && b >= 2 && b <= 70 && k >= 0.5 && k <= 30)) return toast('Check the numbers: 2 to 60 stitches, 1 to 70 rows and a 0.5 to 30 mm hook.'); dlg.close(); commit(d => regauge(d, { ...d.gauge, st: a, rows: b, hook: k, in: s })); toast('Gauge set. The sizes have been updated.'); }, 'primary')], { w: 460 });
 }
 function colorPop(a, i) {
   const c = D().colors[i], inUse = JSON.stringify(D().parts).match(new RegExp(`"c":${i}\\b`));
-  pop(a, 'Yarn color', h('div', { class: 'line' }, h('input', { type: 'color', value: c.hex, 'aria-label': 'Color', onchange: e => commit(d => { d.colors[i].hex = e.target.value; }) }), h('input', { value: c.name, maxlength: 24, 'aria-label': 'Name', onchange: e => commit(d => { d.colors[i].name = e.target.value; }) })),
+  pop(a, 'Yarn color', h('div', { class: 'line' }, h('input', { type: 'color', value: c.hex, 'aria-label': 'Color', onchange: e => commit(d => { const c = d.colors[i]; c.hex = e.target.value; if (autoNamed(c.name)) c.name = colorName(c.hex, d.colors.filter(x => x !== c).map(x => x.name)); }) }), h('input', { value: c.name, maxlength: 24, 'aria-label': 'Name', onchange: e => commit(d => { d.colors[i].name = e.target.value; }) })),
     inUse ? h('p', {}, 'In use, so it can’t be removed.') : D().colors.length > 1 && btn('Remove', () => { closePop(); commit(d => { d.colors.splice(i, 1); const fix = t => { if (t.c > i) t.c--; t.g?.forEach(fix); }; d.parts.forEach(p => p.rows.forEach(r => { fix(r); r.seq?.forEach(fix); })); }); }, 'danger'));
 }
 
@@ -110,27 +122,42 @@ const countBefore = at => { const it = comps[ui.part].rows.filter(r => r.item < 
 function makeRow(k, at) {
   const p = P(), prev = p.rows.slice(0, at).filter(r => r.seq).at(-1), n = countBefore(at), s = mainStitch(prev), c = prev?.c ?? 0, base = { c, x: 1, note: '' };
   const first = !prev && p.start.type === 'ring';
-  if (k === 'loop') return at > 0 ? { loop: Math.min(2, p.rows.slice(0, at).filter(r => r.seq).length), x: 2 } : null;
+  if (k === 'loop') return at > 0 ? { loop: Math.min(2, p.rows.slice(0, at).filter(r => r.seq).length), x: 1 } : null;
   if (k === 'stripe') return { ...base, c: (c + 1) % D().colors.length, seq: [{ s, n: 0 }] };
   if (first || k === 'even') return { ...base, seq: [{ s, n: 0 }] };
   if (k === 'double') return { ...base, seq: shapeRow(n, n, s) };
+  if (p.form === 'square' && (k === 'inc' || k === 'grow')) { const q = squareRow(prev, n, s); if (q) return { ...base, seq: q }; }
+  if (k === 'grow') return { ...base, seq: [{ s, n: 0 }] };
   const d = s === 'dc' && p.mode === 'round' ? 12 : 6;
+  if (k === 'dec' && p.mode === 'round' && n <= 6) return { stop: 'Only a few stitches are left, so this piece is ready to close.' };
   return { ...base, seq: shapeRow(n, p.mode === 'flat' ? (k === 'inc' ? 2 : -2) : k === 'inc' ? d : -d, s) };
 }
-function addRow(k, at = P().rows.length) { at = Math.max(0, Math.min(at, P().rows.length)); const r = makeRow(k, at); if (!r) return toast('Add a row first, then repeat it.'); ui.row = at; commit(d => d.parts[ui.part].rows.splice(at, 0, r)); reveal(at); }
+function addRow(k, at = P().rows.length) { at = Math.max(0, Math.min(at, P().rows.length)); ui.fresh = false;
+  // pressing Repeat again on a repeat works it one more time
+  const last = P().rows[at - 1]; if (k === 'loop' && last?.loop) { if (last.x >= 200) return toast('200 is the most here.'); ui.row = at - 1; commit(d => { row(d, at - 1).x++; }); reveal(at - 1); return toast(`Now worked ${last.x + 1} more times.`); }
+  const r = makeRow(k, at); if (!r || r.stop) return toast(r?.stop || `Add a ${roundWord()} first, then repeat it.`); ui.row = at; commit(d => d.parts[ui.part].rows.splice(at, 0, r)); reveal(at); }
 const reveal = i => document.querySelector(`[data-row="${i}"]`)?.scrollIntoView({ block: 'nearest' });
 function addStitch(s, i = ui.row, at = null, g = null, extra = {}) {
+  if (s === 'ch' && isBlank(D())) { commit(d => { const p = d.parts[0]; p.mode = 'flat'; p.stuff = 0; p.start = { type: 'chain', n: 20 }; }); return toast('Started with a chain of 20. Add stitches to work back along it.'); }
   if (i < 0 || !P().rows[i]?.seq) { const n = P().rows.length; ui.row = n; commit(d => d.parts[ui.part].rows.push({ seq: [{ s, n: 0 }], c: d.parts[ui.part].rows.filter(r => r.seq).at(-1)?.c ?? 0, x: 1, note: '' })); return reveal(n); }
-  ui.row = i;
+  ui.row = i; ui.fresh = false; const room = () => comps[ui.part].rows.find(r => r.item === i)?.tokens.find(t => t.filled), full = room(), only = P().rows[i].seq, def = sm.get(s);
+  // Increase or decrease on an untouched round means all the way round, the way patterns use it
+  if (at == null && only.length === 1 && only[0].n === 0 && !only[0].g && def.use && def.out.length && def.out.length !== def.use && sm.get(only[0].s).use === sm.get(only[0].s).out.length) { commit(d => { row(d, i).seq = [{ s, n: 0 }]; }); return toast(`${nameOf(def, D().terms)} all the way ${P().mode === 'flat' ? 'across' : 'round'}. Click the stitch in the ${roundWord()} to change how many.`); }
   commit(d => { const q = row(d, i).seq, list = g == null ? q : q[g].g, k = at ?? list.length, prev = list[k - 1]; if (prev && prev.s === s && prev.n > 0 && prev.c === extra.c) prev.n++; else list.splice(k, 0, { s, n: 1, ...extra }); });
+  reveal(i); const lost = full && room() ? full.n - room().n : 0, what = full?.g ? `${lost > 1 ? `${lost} repeats` : '1 repeat'}` : `${lost} ${full && ab(full.s)}`;
+  if (lost > 0) toast(`This ${roundWord()} was already full, so ${what} came out to make room. Undo puts it back.`);
 }
-function addGroup(i, at = null) { if (!P().rows[i]?.seq) return; commit(d => { const r = row(d, i); if (at == null && r.seq.length && !r.seq.some(t => t.g)) r.seq = [{ g: r.seq.map(t => ({ ...t, n: t.n || 1 })), n: 0 }]; else r.seq.splice(at ?? r.seq.length, 0, { g: [{ s: mainStitch(r), n: 1 }], n: r.seq.some(t => t.n === 0) ? 2 : 0 }); }); }
+function addGroup(i, at = null) { if (!P().rows[i]?.seq) return toast('Add a stitch first, then put a repeat around it.'); commit(d => { const r = row(d, i); if (at == null && r.seq.length && !r.seq.some(t => t.g)) r.seq = [{ g: r.seq.map(t => ({ ...t, n: t.n || 1 })), n: 0 }]; else r.seq.splice(at ?? r.seq.length, 0, { g: [{ s: mainStitch(r), n: 1 }], n: r.seq.some(t => t.n === 0) ? 2 : 0 }); }); }
 function addShape(id) {
   const s = SHAPES.find(x => x.id === id), p = s.make(), names = D().parts.map(x => x.name); let n = p.name, k = 2; while (names.includes(n)) n = `${p.name} ${k++}`; p.name = n;
   const l = layoutPart(compilePart(p, sm), p, D().gauge), box = stage?.box, w = (l.size.d ?? l.size.w) / 2;
-  if (box && !box.isEmpty()) p.pos = [box.max.x + w + 1.5, Math.max(0, box.min.y), 0];
+  const fresh = isBlank(D()); if (box && !box.isEmpty()) p.pos = [box.max.x + w + 1.5, Math.max(0, box.min.y), 0];
   if (D().parts.length >= 16) return toast('A design can have up to 16 parts.');
-  commit(d => d.parts.push(p)); ui.part = D().parts.length - 1; ui.row = 0; refresh({ frame: true }); toast(`${n} added. Use Move to place it.`);
+  commit(d => { if (fresh) d.parts = [p]; else d.parts.push(p); }); ui.part = D().parts.length - 1; ui.row = 0; ui.fresh = true; refresh({ frame: true }); $('#rows').scrollTop = 0; toast(fresh ? `${n} added` : `${n} added. Use Move to place it.`);
+}
+function addEmpty() {
+  if (D().parts.length >= 16) return toast('A design can have up to 16 parts.'); const box = stage?.box, names = D().parts.map(p => p.name); let k = D().parts.length + 1; while (names.includes(`Part ${k}`)) k++;
+  commit(d => d.parts.push(newPart({ name: `Part ${k}`, stuff: 0.5, pos: box && !box.isEmpty() ? [box.max.x + 3, Math.max(0, box.min.y), 0] : [0, 0, 0] }))); select(D().parts.length - 1, 0);
 }
 const fixes = {
   left(iss) { const p = P(), r = p.rows[iss.item]; if (r.loop) return null; const single = r.seq.length === 1 && r.seq[0].n > 0;
@@ -144,8 +171,8 @@ const issueText = iss => iss.text;
 
 // ---------- parts ----------
 function renderParts() {
-  const d = D(); $('#parts').replaceChildren(...d.parts.map((p, i) => h('button', { 'aria-pressed': String(i === ui.part), onclick: () => select(i, Math.min(ui.row, p.rows.length - 1)) }, p.name + (p.pair ? ' ×2' : ''))),
-    ibtn('gear', `${P().name} settings`, e => partPop(e.currentTarget), 'mini'), ibtn('plus', 'Add a part', e => pop(e.currentTarget, 'Add a part', SHAPES.map(s => btn(`${s.name}: ${s.tip.toLowerCase()}`, () => { closePop(); addShape(s.id); }))), 'mini'));
+  const d = D(); $('#parts').replaceChildren(...d.parts.map((p, i) => h('button', { 'aria-pressed': String(i === ui.part), onclick: () => { select(i, Math.min(ui.row, p.rows.length - 1)); ui.fresh = true; } }, p.name + (p.pair ? ' ×2' : ''))),
+    ibtn('gear', `${P().name} settings`, e => partPop(e.currentTarget), 'mini'), ibtn('plus', 'Add a part', e => pop(e.currentTarget, 'Add a part', btn('Empty: build it yourself', () => { closePop(); addEmpty(); }), SHAPES.map(s => btn(`${s.name}: ${s.tip.toLowerCase()}`, () => { closePop(); addShape(s.id); }))), 'mini'));
 }
 function partPop(a) {
   const i = ui.part, p = P(), set = fn => commit(d => fn(d.parts[i])), check = (label, k, note) => h('label', { class: 'line' }, h('span', {}, label, note && h('p', {}, note)), h('input', { type: 'checkbox', checked: p[k], onchange: e => set(q => { q[k] = e.target.checked; }) }));
@@ -196,37 +223,46 @@ function rowPop(a, i) {
 const delRow = i => { commit(d => d.parts[ui.part].rows.splice(i, 1)); };
 function moveRow(from, to) { if (to === from || to === from + 1) return; const at = to > from ? to - 1 : to; ui.row = at; commit(d => { const q = d.parts[ui.part].rows, [x] = q.splice(from, 1); q.splice(at, 0, x); }); }
 
+// Shorthand that couldn't be read stays on its row until it is fixed or cleared
+const badAt = i => (ui.bad?.part === ui.part && ui.bad.row === i && ui.bad.seq === JSON.stringify(P().rows[i]?.seq) ? ui.bad : null);
 function renderRows() {
   const p = P(), comp = comps[ui.part], R = p.mode === 'flat' ? 'Row' : 'Rnd', box = $('#rows'), keep = box.scrollTop, focus = document.activeElement?.closest?.('[data-row]')?.dataset.row;
   const start = h('div', { class: 'row', css: { '--c': D().colors[p.rows[0]?.c ?? 0]?.hex } }, h('div', { class: 'rh' }, h('span', { class: 'no', css: { 'padding-left': '8px' } }, 'Start'), h('span', {}, p.start.type === 'ring' ? 'Magic ring' : p.start.type === 'tube' ? 'Joined chain' : 'Foundation chain'), h('span', { class: 'ct' }), stepper('Starting stitches', p.start.n, 2, 400, n => commit(d => { d.parts[ui.part].start.n = n; }))));
   const cards = p.rows.map((r, i) => {
-    const mine = comp.rows.filter(x => x.item === i), a = mine[0], z = mine.at(-1), prev = a ? comp.rows[a.no - 1].count : 0, delta = z ? z.count - prev : 0;
-    const iss = comp.issues.find(x => x.item === i), fix = iss && fixes[iss.kind]?.(iss), ruffle = !iss && layouts[ui.part].l.shape.find(x => x.item === i), typing = !r.loop && (ui.typing === i || (studio() && ui.row === i));
-    const err = h('p', { class: 'err', hidden: true, role: 'alert' });
+    const mine = comp.rows.filter(x => x.item === i), a = mine[0], z = mine.at(-1), prev = a ? comp.rows[a.no - 1].count : 0, delta = z && !(a.no === 1 && p.start.type === 'ring') ? tally(z).sts - (tally(comp.rows[a.no - 1]).sts) : 0;
+    const iss = comp.issues.find(x => x.item === i), fix = iss && fixes[iss.kind]?.(iss), ruffle = !iss && layouts[ui.part].l.shape.find(x => x.item === i), cornerless = !iss && !r.loop && p.form === 'square' && a?.no > 1 && z.count <= prev, typing = !r.loop && (ui.typing === i || (studio() && ui.row === i) || badAt(i)), n = z && tally(z), said = ui.said, off = said && a && said.part === ui.part && said.row === i && said.seq === JSON.stringify(r.seq) && said.n !== a.count && said.n !== tally(a).sts;
+    const bad = badAt(i), err = h('p', { class: 'err', hidden: !bad, role: 'alert' }, bad?.msg);
     return h('div', { class: 'row' + (i === ui.row ? ' sel' : ''), 'data-row': i, css: { '--c': r.loop ? 'var(--line)' : D().colors[r.c].hex }, onclick: e => { if (!e.target.closest('button,input,select') && ui.row !== i) { ui.typing = null; select(ui.part, i); } }, onpointerenter: () => ui.step == null && stage?.highlight(ui.part, mine.map(x => x.no)), onpointerleave: () => mark() },
       h('div', { class: 'rh' }, h('button', { class: 'mini grip', drag: { kind: 'row', i }, 'data-ghost': '.row', 'aria-label': `Select ${roundWord()}, or drag to reorder`, title: 'Drag to reorder', onclick: () => select(ui.part, i) }, svg(I.grip)),
         h('span', { class: 'no' }, a ? `${R} ${a.no}${z.no > a.no ? `–${z.no}` : ''}` : `${R} –`),
         !r.loop && h('button', { class: 'xn', title: `How many times to work this ${roundWord()}`, 'aria-label': `Worked ${r.x} times. Change`, onclick: e => pop(e.currentTarget, 'Work this', h('div', { class: 'line' }, h('span', {}, 'Times'), stepper('Times', r.x, 1, 200, n => setTimes(i, n)))) }, `× ${r.x}`),
-        z && h('span', { class: 'ct' }, `${z.count} sts`, delta ? h('i', {}, delta > 0 ? `+${delta}` : `−${-delta}`) : null), !z && h('span', { class: 'ct' }),
+        z && h('span', { class: 'ct' }, n.sts || !n.ch ? `${n.sts} ${n.sts === 1 ? 'st' : 'sts'}${n.ch ? `, ${n.ch} ch` : ''}` : `${n.ch} ch`, delta ? h('i', {}, delta > 0 ? `+${delta}` : `−${-delta}`) : null), !z && h('span', { class: 'ct' }),
         ibtn('dots', 'More', e => rowPop(e.currentTarget, i), 'mini')),
-      r.loop ? h('div', { class: 'lane' }, 'Work the last', stepper('Rows to repeat', r.loop, 1, 20, n => commit(d => { row(d, i).loop = n; })), 'again,', stepper('Extra times', r.x, 1, 200, n => setTimes(i, n)), 'more times')
+      r.loop ? h('div', { class: 'lane' }, 'Work the last', stepper('Rows to repeat', r.loop, 1, 20, n => commit(d => { row(d, i).loop = n; })), 'again,', stepper('Extra times', r.x, 1, 200, n => setTimes(i, n)), r.x === 1 ? 'more time' : 'more times')
         : h('div', { class: 'lane', 'data-lane': i }, r.seq.map((t, ti) => (t.g ? h('div', { class: 'grp', 'data-group': ti, 'data-tok': ti }, t.g.map((c, gi) => chip(c, i, ti, gi)), h('button', { class: 'gn', 'aria-label': 'Change repeat', onclick: e => { ui.row = i; grpPop(e.currentTarget, i, ti); } }, t.n ? `× ${t.n}` : p.mode === 'flat' ? 'across' : 'around')) : chip(t, i, ti))), !r.seq.length && h('span', { css: { color: 'var(--dim)' } }, 'Drop stitches here')),
-      typing && h('input', { class: 'code', value: formatSeq(r.seq, ab), 'aria-label': 'Shorthand', spellcheck: 'false', placeholder: '[5 sc, inc] *', onkeydown: e => { if (e.key === 'Enter') e.target.blur(); }, onchange: e => { try { const seq = parseSeq(e.target.value, lookupFor(sm, D().terms)); if (JSON.stringify(seq).includes('"c":') && seq.flatMap(t => t.g || [t]).some(t => t.c >= D().colors.length)) throw new Error('That color letter isn’t in your yarn list.'); commit(d => { row(d, i).seq = seq; }); } catch (x) { err.textContent = x.message; err.hidden = false; e.target.setAttribute('aria-invalid', 'true'); } } }), typing && err,
-      r.note && h('p', { class: 'note' }, r.note), iss && h('div', { class: 'issue' }, h('span', {}, issueText(iss)), fix && btn(fix[0], () => commit(fix[1]))), ruffle && h('div', { class: 'issue' }, h('span', {}, 'This will ruffle: more stitches than it needs to lie flat.')));
+      typing && h('input', { class: 'code', value: bad?.text ?? formatSeq(r.seq, ab), 'aria-invalid': bad && 'true', 'aria-label': 'Shorthand', spellcheck: 'false', placeholder: '[5 sc, inc] *', onkeydown: e => { if (e.key === 'Enter') { e.target.blur(); document.querySelector(`[data-row="${i}"] .code`)?.focus(); } }, onchange: e => { const text = e.target.value; ui.bad = null; if (!text.trim() && r.seq.length) { e.target.value = formatSeq(r.seq, ab); err.hidden = true; e.target.removeAttribute('aria-invalid'); return; } try { const seq = parseSeq(e.target.value, lookupFor(sm, D().terms)); if (JSON.stringify(seq).includes('"c":') && seq.flatMap(t => t.g || [t]).some(t => t.c >= D().colors.length)) throw new Error('That color letter isn’t in your yarn list.'); err.hidden = true; e.target.removeAttribute('aria-invalid'); const n = statedCount(text); ui.said = n == null ? null : { part: ui.part, row: i, n, seq: JSON.stringify(seq) }; if (!commit(d => { row(d, i).seq = seq; })) { e.target.value = formatSeq(seq, ab); if (n != null) setTimeout(renderRows); } } catch (x) { err.textContent = x.message; err.hidden = false; e.target.setAttribute('aria-invalid', 'true'); ui.bad = { part: ui.part, row: i, text, msg: x.message, seq: JSON.stringify(r.seq) }; } } }), typing && err,
+      r.note && h('p', { class: 'note' }, r.note), off && h('div', { class: 'issue' }, h('span', {}, `You typed ${said.n} stitches, but this ${roundWord()} makes ${tally(a).sts}. Check it, or carry on.`), btn('Dismiss', () => { ui.said = null; renderRows(); })), iss && h('div', { class: 'issue' }, h('span', {}, issueText(iss)), fix && btn(fix[0], () => commit(fix[1]))), ruffle && h('div', { class: 'issue' }, h('span', {}, 'This will ruffle: more stitches than it needs to lie flat.')), cornerless && h('div', { class: 'issue' }, h('span', {}, 'No corners in this round, so the edges will curl up.'), squareRow(p.rows[i - 1], prev, mainStitch(r)) && btn('Add corners', () => commit(d => { row(d, i).seq = squareRow(p.rows[i - 1], prev, mainStitch(r)); }))));
   });
-  box.replaceChildren(start, ...cards, btn(`+ Add a ${roundWord()}`, () => addRow('even'), 'add')); box.scrollTop = keep;
+  if (!p.rows.length && p.start.type === 'ring') { // nothing here yet: offer the ways to begin
+    const go = (label, sub, fn) => h('button', { class: 'block', onclick: () => { ui.row = 0; commit(d => fn(d.parts[ui.part])); } }, h('span', {}, h('b', {}, label), h('small', {}, sub))), one = (s, n) => [{ seq: [{ s, n }], c: 0, x: 1, note: '' }];
+    box.replaceChildren(h('div', { class: 'empty' }, h('b', {}, 'Nothing here yet'), h('p', {}, 'Drag a stitch or a shape onto the workspace, or choose how to begin.'),
+      go('In the round', 'Toys, hats and circles', p => { p.rows = one('sc', 0); }), go('Back and forth', 'Scarves, blankets and straps', p => { p.mode = 'flat'; p.stuff = 0; p.start = { type: 'chain', n: 20 }; p.rows = one('sc', 0); }), go('As a square', 'Motifs worked from the center', p => { p.form = 'square'; p.stuff = 0; p.join = 'join'; p.start = { type: 'ring', n: 12 }; p.rows = [{ seq: [{ g: [{ s: 'dc', n: 3 }, { s: 'ch', n: 2 }], n: 4 }], c: 0, x: 1, note: '' }]; })));
+    return;
+  }
+  box.replaceChildren(start, ...cards, btn(`+ Add a ${roundWord()}`, () => addRow('grow'), 'add')); box.scrollTop = keep;
   if (focus != null && !box.contains(document.activeElement) && document.activeElement === document.body) document.querySelector(`[data-row="${focus}"] .grip`)?.focus({ preventScroll: true });
 }
 
 // ---------- guidance ----------
 const TIPS = ['Drag a stitch onto a round. Watch the model and the stitch count change together.', 'In the Rows list, Wider and Narrower spread their stitches evenly for you.', 'Click any stitch in a row to see how it is made, change how many there are, or give it its own color.', 'Drop a yarn color straight onto the 3D model to stripe that round.', 'Press play under the model to watch it being made, one stitch at a time.', 'Ready to make it? Get pattern writes out every round, with materials and sizes.'];
-function renderCoach() { const c = $('#coach'); if (studio() || store.prefs.tip >= TIPS.length) return c.replaceChildren(); const n = store.prefs.tip; c.replaceChildren(h('p', {}, TIPS[n]), btn(n === TIPS.length - 1 ? 'Got it' : 'Next', () => { store.setPref('tip', n + 1); renderCoach(); })); }
+function renderCoach() { const c = $('#coach'); if (isBlank(D()) || studio() || store.prefs.tip >= TIPS.length) return c.replaceChildren(); const n = store.prefs.tip; c.replaceChildren(h('p', {}, P().mode === 'flat' ? TIPS[n].replace(/\bround\b/g, 'row') : TIPS[n]), btn(n === TIPS.length - 1 ? 'Got it' : 'Next', () => { store.setPref('tip', n + 1); renderCoach(); })); }
 
 // ---------- stage ----------
 function renderBar() {
+  const none = !D().parts.some(p => p.rows.length || p.start.type !== 'ring'); $('#dropzone').hidden = !none || ui.view !== '3d'; $('.stage').classList.toggle('blank', none);
   const multi = D().parts.length > 1, tog = (i, l, on, fn) => ibtn(i, l, fn, 'icon', { 'aria-pressed': String(on) });
-  $('#stagebar').replaceChildren(...[h('div', { class: 'seg', role: 'group', 'aria-label': 'View' }, [['3d', '3D'], ['chart', 'Chart']].map(([k, n]) => btn(n, () => { ui.view = k; $('#chart').hidden = k !== 'chart'; renderBar(); if (k === 'chart') renderChart(); }, '', { 'aria-pressed': String(ui.view === k) }))),
-    ui.view === '3d' ? [ibtn('fit', 'Fit to view', () => { stage.userMoved = false; stage.frame(); }), tog('spin', 'Turntable', stage?.controls.autoRotate, () => { stage.spin(!stage.controls.autoRotate); renderBar(); }),
+  $('#stagebar').replaceChildren(...[h('div', { class: 'seg', role: 'group', 'aria-label': 'View' }, [['3d', '3D'], ['chart', 'Chart']].map(([k, n]) => btn(n, () => { ui.view = k; $('#chart').hidden = k !== 'chart'; renderBar(); if (k === 'chart') { renderChart(); const c = $('#chart'); c.scrollTop = (c.scrollHeight - c.clientHeight) / 2; } }, '', { 'aria-pressed': String(ui.view === k) }))),
+    none ? [] : ui.view === '3d' ? [ibtn('fit', 'Fit to view', () => { stage.userMoved = false; stage.frame(); }), tog('spin', 'Turntable', stage?.controls.autoRotate, () => { stage.spin(!stage.controls.autoRotate); renderBar(); }),
       multi && tog('move', 'Move this part', ui.arrange === 'translate', () => { ui.arrange = ui.arrange === 'translate' ? null : 'translate'; stage.arrange(ui.arrange ? ui.part : null, 'translate'); renderBar(); }), multi && ui.arrange && btn(ui.arrange === 'rotate' ? 'Rotating' : 'Rotate', () => { ui.arrange = ui.arrange === 'rotate' ? 'translate' : 'rotate'; stage.arrange(ui.part, ui.arrange); renderBar(); })].filter(Boolean)
       : btn('Save chart', () => download(`${slug(D().title)}-chart.svg`, chartMarkup().replace(/color-mix\(in srgb, (#\w+) 55%, #5a3b20\)/g, '#a58a63'), 'image/svg+xml'))].flat());
   $('#m-guided').setAttribute('aria-pressed', String(!studio())); $('#m-studio').setAttribute('aria-pressed', String(studio()));
@@ -236,7 +272,7 @@ function renderChart() { const doc = new DOMParser().parseFromString(chartMarkup
 const legsOf = () => layouts[ui.part].l.legs;
 function renderPlay() {
   const legs = legsOf(), n = legs.length, s = $('#scrub'); s.max = n; s.value = ui.step ?? n; $('#play').replaceChildren(svg(playing ? I.pause : I.play)); $('#play').setAttribute('aria-label', playing ? 'Pause' : 'Play stitch by stitch');
-  const c = comps[ui.part], w = P().mode === 'flat' ? 'Row' : 'Round'; let t = `${c.rows.slice(1).reduce((a, r) => a + r.count, 0).toLocaleString()} stitches`;
+  const c = comps[ui.part], w = P().mode === 'flat' ? 'Row' : 'Round'; const sum = c.rows.slice(1).reduce((a, r) => a + r.count, 0); let t = `${sum.toLocaleString()} ${sum === 1 ? 'stitch' : 'stitches'}`; if (D().parts.length > 1) t = `${P().name.length > 14 ? P().name.slice(0, 13) + '…' : P().name}: ${t}`;
   if (ui.step != null && ui.step < n) { const l = legs[ui.step], r = c.rows[l.row]; t = l.row ? `${w} ${l.row}, st ${Math.min(r.count, Math.floor(r.legs[ui.step - legs.findIndex(x => x.row === l.row)]?.b ?? 0) + 1)}/${r.count}` : 'Starting chain'; }
   $('#playlabel').textContent = t;
 }
@@ -309,13 +345,13 @@ function makerDialog(c) {
   const save = () => {
     const bad = m => { err.textContent = m; err.hidden = false; }; x.name = x.name.trim(); x.abbr = x.abbr.trim();
     if (!x.name) return bad('Give your stitch a name.'); if (!/^[a-z][a-z0-9-]*$/i.test(x.abbr)) return bad('The short name needs to start with a letter and use only letters, numbers and dashes.'); if (!x.parts.length) return bad('Add at least one stitch to the recipe.');
-    if ([...sm.values()].some(s => s.id !== x.id && [s.abbr, s.ukAbbr].some(a => a.toLowerCase() === x.abbr.toLowerCase()))) return bad(`"${x.abbr}" is already used by another stitch.`); if (isNew && D().custom.length >= 40) return bad('A design can have up to 40 custom stitches.');
+    if ([...sm.values()].some(s => s.id !== x.id && [s.abbr, s.ukAbbr].some(a => a.toLowerCase() === x.abbr.toLowerCase()))) return bad(`"${x.abbr}" is already the short name of ${nameOf([...sm.values()].find(s => s.id !== x.id && [s.abbr, s.ukAbbr].some(a => a.toLowerCase() === x.abbr.toLowerCase())), T)}. Choose another.`); if (isNew && D().custom.length >= 40) return bad('A design can have up to 40 custom stitches.');
     commit(d => { const i = d.custom.findIndex(q => q.id === x.id); if (i < 0) d.custom.push(x); else d.custom[i] = x; }); dlg.close(); ui.tab = 'Stitches'; renderPalette(); toast(isNew ? `${x.name} is in Your stitches` : 'Stitch updated everywhere it is used');
   };
   const used = c && JSON.stringify(D().parts).includes(`"${c.id}"`);
   const dlg = dialog(isNew ? 'New stitch' : 'Edit stitch', h('div', { class: 'maker' }, h('div', { class: 'form' }, h('div', { class: 'two' }, inp('Name', 'name', 'Fan', 40), inp('Short name', 'abbr', 'fan', 12)), h('div', {}, h('b', {}, 'Recipe'), rec), h('div', { class: 'pick' }, STITCHES.filter(s => s.out.length === 1 && s.use <= 1).map(s => h('button', { class: 'chip', title: nameOf(s, T), 'aria-label': `Add ${nameOf(s, T)}`, onclick: () => { const l = x.parts.at(-1); if (l?.s === s.id) l.n = Math.min(12, l.n + 1); else if (x.parts.length < 12) x.parts.push({ s: s.id, n: 1 }); upd(); } }, icon(s), abbrOf(s, T)))),
     h('div', { class: 'two' }, sel('How they are worked', 'how', METHODS), sel('Look in 3D', 'look', LOOKS)),
-    h('div', { class: 'two' }, h('label', {}, 'Height, in single crochet rows', h('input', { type: 'number', min: 0.4, max: 5, step: 0.1, value: x.h ?? '', placeholder: 'Automatic', oninput: e => { const v = parseFloat(e.target.value); if (v >= 0.4 && v <= 5) x.h = v; else delete x.h; upd(); } })), h('span')),
+    h('div', { class: 'two' }, h('label', {}, `Height, in ${T === 'UK' ? 'double' : 'single'} crochet rows`, h('input', { type: 'number', min: 0.4, max: 5, step: 0.1, value: x.h ?? '', placeholder: 'Automatic', oninput: e => { const v = parseFloat(e.target.value); if (v >= 0.4 && v <= 5) x.h = v; else delete x.h; upd(); } })), h('span')),
     h('label', {}, 'Instructions', h('textarea', { rows: 2, maxlength: 400, value: x.text, placeholder: 'Leave empty to have this written for you', oninput: e => { x.text = e.target.value; upd(); } }), how), err), h('div', {}, prev, info)),
     [btn('Save stitch', save, 'primary'), c && btn('Delete', () => { if (used) return toast('Remove it from your rows first.'); commit(d => { d.custom = d.custom.filter(q => q.id !== c.id); }); dlg.close(); }, 'danger')], { w: 820, onclose: () => mini?.dispose() });
   try { mini = new Stage(prev, { mini: true }); } catch { /* preview is optional */ } upd();
@@ -339,7 +375,7 @@ function patternDialog() {
 const shareUrl = code => `${location.origin}${location.pathname}#d=${code}`;
 async function shareCard(code) {
   const d = D(), a = analyse(d, comps), doc = makeDoc(), W = 1200, H = 630, c = h('canvas', { width: W, height: H }), x = c.getContext('2d'); await Promise.all([document.fonts.load('800 60px Gabarito'), document.fonts.load('600 26px Figtree')]);
-  paintBackdrop(x, W, H, d.bg, 380, 760); if (stage) x.drawImage(stage.snapshot(760, H), 0, 0);
+  paintBackdrop(x, W, H, d.bg, 380, 760); if (stage) { const pic = stage.snapshot(760, H), q = pic.getContext('2d'), fade = q.createLinearGradient(690, 0, 760, 0); fade.addColorStop(0, '#0000'); fade.addColorStop(1, '#000'); q.globalCompositeOperation = 'destination-out'; q.fillStyle = fade; q.fillRect(690, 0, 70, H); x.drawImage(pic, 0, 0); } // the floor shadow fades out behind the card
   x.fillStyle = '#fff'; x.beginPath(); x.roundRect(740, 40, 420, H - 80, 28); x.fill(); x.fillStyle = '#2c1a30'; x.textBaseline = 'top';
   let y = 78; const wrap = (t, font, lh, max) => { x.font = font; let line = '', n = 0; const put = () => { x.fillText(line, 776, y); y += lh; n++; }; for (const w of t.split(' ')) { if (line && x.measureText(line + ' ' + w).width > 348) { if (n === max - 1) { line += '…'; break; } put(); line = w; } else line = line ? line + ' ' + w : w; } while (x.measureText(line).width > 348) line = line.slice(0, -2) + '…'; put(); };
   wrap(d.title, '800 50px Gabarito', 54, 3); if (d.by) { y += 4; wrap(`by ${d.by}`, '600 24px Figtree', 34, 1); } y += 16;
@@ -354,11 +390,19 @@ async function shareDialog() {
   const msg = `${d.title}${d.by ? ` by ${d.by}` : ''}\n${d.about ? d.about + '\n' : ''}${doc.level} crochet pattern, about ${Math.ceil(doc.metres)} m of ${YARNS[d.gauge.yarn].name.toLowerCase()} yarn.${d.tags.length ? '\n' + d.tags.map(t => '#' + t.replace(/[^\p{L}\p{N}]/gu, '')).join(' ') : ''}`, ok = async (t, m) => toast((await copy(t)) ? m : 'Copying was blocked by the browser');
   const full = { files: [file], title: d.title, text: `${msg}\n${url}` }, canFiles = navigator.canShare?.(full);
   dialog('Share this design', h('div', { class: 'sharewrap' }, h('div', {}, h('img', { src, alt: `Share card for ${d.title}` }), h('p', { css: { color: 'var(--dim)' } }, 'The design is stored inside this picture. Anyone can drop the original file onto Hookitect to open it. Apps that recompress photos may strip it, so send the link or code as well.')),
-    h('div', { class: 'form' }, btn('Copy link', () => ok(url, 'Link copied'), 'primary'), h('label', {}, 'Design code', h('textarea', { readonly: true, onclick: e => e.target.select(), value: code }), h('small', {}, `${code.length.toLocaleString()} characters. The whole design is in the code, with nothing stored on a server.`)), btn('Copy code', () => ok(code, 'Code copied')), btn('Copy as a post', () => ok(`${msg}\n${url}`, 'Post copied')), url.length > 8000 && h('p', { class: 'err' }, 'This is a big design, so some chat apps may cut the link short. Send the code or picture instead.'))),
-    [btn('Download picture', () => download(file.name, blob)), navigator.share && btn('Share to an app', () => navigator.share(canFiles ? full : { title: d.title, text: msg, url }).catch(() => {}))], { onclose: () => URL.revokeObjectURL(src) });
+    h('div', { class: 'form' }, btn('Copy link', () => ok(url, 'Link copied'), 'primary'), h('label', {}, 'Design code', h('textarea', { readonly: true, onclick: e => e.target.select(), value: code }), h('small', {}, `${code.length.toLocaleString()} characters. The whole design is in the code, with nothing stored on a server. To open it, press Designs and paste it at the top.`)), btn('Copy code', () => ok(code, 'Code copied')), btn('Copy as a post', () => ok(`${msg}\n${url}`, 'Post copied')), url.length > 8000 && h('p', { class: 'err' }, 'This is a big design, so some chat apps may cut the link short. Send the code or picture instead.'))),
+    [btn('Open someone’s code', () => { document.querySelector('dialog[open]').close(); openDialog('code'); }), btn('Download picture', () => download(file.name, blob)), navigator.share && btn('Share to an app', () => navigator.share(canFiles ? full : { title: d.title, text: msg, url }).catch(() => {}))], { onclose: () => URL.revokeObjectURL(src) });
 }
-const load = (design, id, saved) => { store.open(design, id, saved); ui.part = 0; ui.row = 0; ui.typing = null; ui.arrange = null; refresh({ frame: true }); };
-async function importText(t) { load(await decode(t)); document.querySelectorAll('dialog').forEach(d => d.close()); toast(`Opened ${D().title}`); }
+const noStitches = () => !D().parts.some(p => p.rows.length) && (toast('Add some stitches first.'), true);
+const load = (design, id, saved) => { if (design) store.open(design, id, saved); else store.scratch(); ui.part = 0; ui.row = 0; ui.fresh = true; ui.typing = null; ui.bad = null; ui.said = null; ui.arrange = null; refresh({ frame: true }); };
+async function importText(t) {
+  if (isBackup(t)) return restoreBackup(t);
+  load(await decode(t)); document.querySelectorAll('dialog').forEach(d => d.close()); toast(`Opened ${D().title}`); }
+const plural = n => `${n} design${n === 1 ? '' : 's'}`;
+async function restoreBackup(t) {
+  const { list, bad } = await readBackup(t), { added, same } = store.restore(list); document.querySelectorAll('dialog').forEach(d => d.close()); openDialog('mine');
+  toast([added ? `Restored ${plural(added)}` : 'Nothing new to restore', same && `${same} already here`, bad && `${bad} couldn’t be read`].filter(Boolean).join(', '));
+}
 async function importFile(f) { if (f.size > 25e6) throw new Error('That file is too big to be a design.'); const u = new Uint8Array(await f.arrayBuffer()), code = u[0] === 0x89 ? codeFromPng(u) : new TextDecoder().decode(u); if (!code) throw new Error('There’s no design inside this picture. It may have been recompressed. Ask for the link or code.'); return importText(code); }
 
 // ---------- designs and details ----------
@@ -369,12 +413,16 @@ function thumb(key, make) { // drawn once, off screen
     const d = make(), m = stitchMap(d), { w } = unitSize(d.gauge); thumbStage.setBackdrop(d.bg); thumbStage.setParts(d.parts.map((p, i) => ({ key: key + i, layout: layoutPart(compilePart(p, m, 6000), p, d.gauge), pos: p.pos, rot: p.rot, pair: p.pair, w })), d.colors.map(c => c.hex)); const u = thumbStage.picture(300, 210).toDataURL('image/jpeg', 0.85); thumbs.set(key, u); return u;
   } catch { return null; }
 }
-function openDialog() {
+function openDialog(show) {
   const card = (key, title, sub, bg, make, go, del) => { const art = h('div', { class: 'art' }); jobs.push(() => { const u = thumb(key, make); if (u) art.append(h('img', { src: u, alt: '' })); }); return h('div', { class: 'edit' }, h('button', { class: 'tcard', css: { '--b': bg, width: '100%' }, onclick: () => { dlg.close(); go(); } }, art, h('div', {}, title, h('small', {}, sub))), del); };
-  const jobs = [], err = h('p', { class: 'err', role: 'alert', hidden: true }), fail = e => { err.textContent = e.message; err.hidden = false; }, ta = h('textarea', { rows: 2, 'aria-label': 'Design code or link', placeholder: 'Paste a design code or link' }), fi = h('input', { type: 'file', accept: 'image/png,text/plain', hidden: true, onchange: () => fi.files[0] && importFile(fi.files[0]).catch(fail) });
-  const mine = store.list(), dlg = dialog('Designs', [h('h3', {}, 'Start something new'), h('div', { class: 'cards' }, TEMPLATES.map(t => card('t' + t.id, t.name, t.kind, t.bg, t.make, () => load(t.make())))),
-    mine.length > 0 && [h('h3', {}, 'On this device'), h('div', { class: 'cards' }, mine.slice(0, 40).map(m => card(m.id + m.time, m.title, new Date(m.time).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }), m.bg, () => unpack(m.pack), () => { store.openSaved(m.id); load(store.d, m.id, true); }, ibtn('x', `Delete ${m.title}`, e => { const b = e.currentTarget; if (b.dataset.sure) { store.remove(m.id); b.closest('.edit').remove(); } else { b.dataset.sure = 1; b.replaceChildren('Delete?'); b.style.cssText = 'width:auto;padding:0 8px;color:#fff;background:#d3204f'; } }, 'mini', { css: { background: 'var(--card)' } }))))],
-    h('h3', {}, 'Open a shared design'), h('div', { class: 'form' }, ta, err, h('div', { class: 'line wrap' }, btn('Open code', () => importText(ta.value).catch(fail), 'primary'), btn('Open a share picture', () => fi.click()), fi))]);
+  const jobs = [], err = h('p', { class: 'err', role: 'alert', hidden: true }), fail = e => { err.textContent = e.message; err.hidden = false; }, ta = h('textarea', { rows: 2, id: 'code-in', 'aria-label': 'Design code, link or backup code', placeholder: 'Paste a design code, share link or backup code' }), fi = h('input', { type: 'file', accept: '.png,.json,.txt,image/png,application/json,text/plain', hidden: true, onchange: () => fi.files[0] && importFile(fi.files[0]).catch(fail) });
+  const mine = store.list(), pick = () => { fi.value = ''; fi.click(); }, n = store.backup().length, day = new Date().toLocaleDateString('en-CA');
+  const dlg = dialog('Designs', [h('h3', {}, 'Open a code'), h('div', { class: 'openbox' }, ta, h('div', { class: 'line wrap' }, btn('Open', () => (ta.value.trim() ? importText(ta.value).catch(fail) : (fail(Error('Paste a code or link in the box first.')), ta.focus())), 'primary'), btn('Open a file', pick), fi)), err,
+    mine.length > 0 && [h('h3', { id: 'mine' }, 'Your designs'), h('div', { class: 'cards' }, (show === 'mine' ? mine : mine.slice(0, 4)).map(m => card(m.id + m.time, m.title, new Date(m.time).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }), m.bg, () => unpack(m.pack), () => { store.openSaved(m.id); load(store.d, m.id, true); }, ibtn('x', `Delete ${m.title}`, e => { const b = e.currentTarget; if (b.dataset.sure) { store.remove(m.id); b.closest('.edit').remove(); } else { b.dataset.sure = 1; b.replaceChildren('Delete?'); b.style.cssText = 'width:auto;padding:0 8px;color:#fff;background:#d3204f'; } }, 'mini', { css: { background: 'var(--card)' } })))), show !== 'mine' && mine.length > 4 && btn(`Show all ${mine.length}`, () => { dlg.close(); openDialog('mine'); }, '', { css: { 'margin-top': '10px' } })],
+    h('h3', {}, 'Start something new'), h('div', { class: 'cards' }, h('button', { class: 'tcard', id: 'scratch', onclick: () => { dlg.close(); load(); } }, h('div', { class: 'art' }, svg(I.plus)), h('div', {}, 'Start from scratch', h('small', {}, 'An empty workspace'))), TEMPLATES.map(t => card('t' + t.id, t.name, t.kind, t.bg, t.make, () => load(t.make())))),
+    h('h3', {}, 'Back up and restore'), h('p', { class: 'sub' }, `Your designs are kept only in this browser. A backup holds all of them (${plural(n)} right now), including custom stitches. Restoring adds them back and never replaces anything. To restore from a backup code, paste it at the top of this window.`),
+    h('div', { class: 'line wrap' }, btn('Save backup file', () => { download(`hookitect-backup-${day}.json`, backupFile(store.backup()), 'application/json'); toast(`Backup of ${plural(n)} saved`); }, '', { disabled: !n }), btn('Copy backup code', async () => { const c = await backupCode(store.backup()); toast((await copy(c)) ? `Backup code copied, ${c.length.toLocaleString()} characters` : 'Copying was blocked by the browser. Save the file instead.'); }, '', { disabled: !n }), btn('Restore from file', pick))]);
+  if (show === 'mine') dlg.querySelector('#mine')?.scrollIntoView(); if (show === 'code') ta.focus();
   const run = () => { if (!dlg.open) return; jobs.shift()?.(); if (jobs.length) setTimeout(run, 10); }; setTimeout(run, 30);
 }
 function detailsDialog() {
@@ -390,7 +438,7 @@ $('#undo').append(svg(I.undo)); $('#redo').append(svg(I.redo));
 $('#undo').onclick = () => store.step('undo', 'redo') && refresh(); $('#redo').onclick = () => store.step('redo', 'undo') && refresh();
 $('#title').onchange = e => commit(d => { d.title = e.target.value; });
 $('#m-guided').onclick = () => { store.setPref('mode', 'guided'); draw(); }; $('#m-studio').onclick = () => { store.setPref('mode', 'studio'); draw(); };
-$('#b-open').onclick = openDialog; $('#b-details').onclick = detailsDialog; $('#b-pattern').onclick = patternDialog; $('#b-share').onclick = () => shareDialog().catch(e => { console.error(e); toast('Could not build the share card'); });
+$('#b-open').onclick = () => openDialog(); $('#b-details').onclick = detailsDialog; $('#b-pattern').onclick = () => noStitches() || patternDialog(); $('#b-share').onclick = () => noStitches() || shareDialog().catch(e => { console.error(e); toast('Could not build the share card'); });
 $('#play').onclick = play; $('#scrub').oninput = e => { playing = false; setStep(+e.target.value); };
 addEventListener('keydown', e => {
   if (e.target.matches('input,textarea,select') || document.querySelector('dialog[open]')) return; const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
@@ -398,7 +446,11 @@ addEventListener('keydown', e => {
   else if (k === 'delete' && !document.querySelector('.pop') && ui.row >= 0) delRow(ui.row);
   else if (!mod && (k === 'arrowdown' || k === 'arrowup') && e.target.closest('#rows')) { e.preventDefault(); const n = ui.row + (k === 'arrowdown' ? 1 : -1); if (P().rows[n]) { select(ui.part, n, true); document.querySelector(`[data-row="${n}"] .grip`)?.focus(); } }
 });
+// Paste a code or a copied share picture anywhere
+addEventListener('paste', e => { if (e.target.matches?.('input,textarea')) return; const t = e.clipboardData?.getData('text') || '', f = e.clipboardData?.files[0]; if (/HOOKB?1\./.test(t)) { e.preventDefault(); importText(t).catch(x => toast(x.message)); } else if (f?.type === 'image/png') importFile(f).catch(x => toast(x.message)); });
 addEventListener('dragover', e => e.preventDefault()); addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer?.files[0]; if (f) importFile(f).catch(x => toast(x.message)); });
+// Until someone picks a row, new ones go at the end
+$('#rows').addEventListener('pointerdown', () => { ui.fresh = false; }, true);
 initDnd({ onMove: dragMove, onDrop: drop, onEnd: clearMarks });
 
 try {

@@ -36,13 +36,13 @@ addEventListener('keydown', e => { if (e.key === 'Escape' && popEl) { e.stopProp
 export function dialog(title, body, foot, { w = 860, onclose } = {}) {
   closePop(); const id = 'dlg' + Math.random().toString(36).slice(2);
   const d = h('dialog', { 'aria-labelledby': id, css: { '--w': w + 'px' } }, h('div', { class: 'dh' }, h('h2', { id }, title), h('button', { class: 'icon', 'aria-label': 'Close', onclick: () => d.close() }, svg(I.x))), h('div', { class: 'db' }, body), foot && h('div', { class: 'df' }, foot));
-  d.addEventListener('click', e => { if (e.target === d) d.close(); }); d.addEventListener('close', () => { onclose?.(); d.remove(); });
+  d.addEventListener('click', e => { if (e.target === d) d.close(); }); d.addEventListener('close', () => { onclose?.(); const t = d.querySelector('#toast'); if (t) document.body.append(t); d.remove(); });
   document.body.append(d); d.showModal(); return d;
 }
 let tt; export function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), 2800); (document.querySelector('dialog[open]') || document.body).append(t); }
 export function stepper(label, value, lo, hi, set) {
   const inp = h('input', { type: 'number', min: lo, max: hi, value, 'aria-label': label, onchange: () => go(+inp.value) });
-  const go = v => { v = Math.min(hi, Math.max(lo, Math.round(v) || lo)); inp.value = v; set(v); };
+  const go = v => { const n = Math.min(hi, Math.max(lo, Math.round(v) || lo)); inp.value = n; set(n); if (v > hi) toast(`${hi} is the most here.`); else if (v < lo) toast(`${lo} is the least here.`); };
   return h('div', { class: 'step' }, h('button', { 'aria-label': `Less: ${label}`, onclick: () => go(+inp.value - 1) }, '−'), inp, h('button', { 'aria-label': `More: ${label}`, onclick: () => go(+inp.value + 1) }, '+'));
 }
 export function download(name, data, type) { const u = URL.createObjectURL(data instanceof Blob ? data : new Blob([data], { type })); h('a', { href: u, download: name }).click(); setTimeout(() => URL.revokeObjectURL(u), 5000); }

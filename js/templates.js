@@ -24,7 +24,7 @@ export const SHAPES = [
   { id: 'tube', name: 'Tube', tip: 'Arms, legs, stems', make: () => tube('Tube', 3, 10) },
   { id: 'cone', name: 'Cone', tip: 'Beaks, horns, party hats', make: () => newPart({ name: 'Cone', stuff: 0.3, rows: rows(['sc *', 'sc *', ...Array.from({ length: 6 }, (_, k) => [[seg(k, 'inc')], ['sc *']]).flat().map(x => (Array.isArray(x) ? x[0] : x))]) }) },
   { id: 'disc', name: 'Circle', tip: 'Coasters, bases, ears', make: () => newPart({ name: 'Circle', rows: rows(['sc *', ...Array.from({ length: 6 }, (_, k) => seg(k, 'inc'))]) }) },
-  { id: 'square', name: 'Square', tip: 'Motifs worked from the center', make: () => square(4) },
+  { id: 'square', name: 'Square', tip: 'Worked from the center out', make: () => square(4) },
   { id: 'panel', name: 'Panel', tip: 'Scarves, blankets, straps', make: () => newPart({ name: 'Panel', mode: 'flat', start: { type: 'chain', n: 20 }, rows: rows([['sc *', 0, 12]]) }) },
 ];
 
@@ -62,8 +62,8 @@ export const TEMPLATES = [
       newPart({ name: 'Nose', stuff: 0.4, pos: [0, 9.9, 5.6], rot: [-90, 0, 0], rows: rows([['sc *', 2], ['sc *', 2]]) }),
       newPart({ name: 'Eye', pair: true, stuff: 0.4, pos: [1.9, 11.3, 4.5], rot: [-80, 0, -24], rows: rows([['sc *', 2], ['sc *', 2]]) }),
     ] }) },
-  { id: 'beanie', name: 'Ribbed beanie', kind: 'Hat, crown down', bg: '#f58fa8', make: () => D({
-    title: 'Weekend beanie', about: 'Worked from the crown down with a post stitch brim.', tags: ['hat', 'wearable'], bg: '#f58fa8',
+  { id: 'beanie', name: 'Ribbed beanie', kind: 'Hat, from the top down', bg: '#f58fa8', make: () => D({
+    title: 'Weekend beanie', about: 'Worked from the top down with a ribbed brim. It stretches, so it fits a head a little bigger than the size given.', tags: ['hat', 'wearable'], bg: '#f58fa8',
     colors: col(['Teal', '#167c80'], ['Cream', '#fff1da']),
     parts: [newPart({ name: 'Hat', flip: true, join: 'join', stuff: 0.4, start: { type: 'ring', n: 12 }, rows: rows([
       '12 dc', 'dcinc *', '[dc, dcinc] *', '[2 dc, dcinc] *', '[3 dc, dcinc] *', '[4 dc, dcinc] *', ['dc *', 0, 3], ['dc *', 1], ['dc *', 0], ['dc *', 1], ['dc *', 0], ['[fpdc, bpdc] *', 0, 3]]) })] }) },
@@ -71,8 +71,8 @@ export const TEMPLATES = [
     title: 'Sunset ripple', about: 'Chevrons from paired increases and decreases. Repeat until it is big enough.', tags: ['blanket', 'ripple'], bg: '#5a3d8a',
     colors: col(['Coral', '#ff7a59'], ['Butter', '#ffd98a'], ['Rose', '#e8517f'], ['Plum', '#a23c7a']),
     parts: [newPart({ name: 'Blanket', mode: 'flat', start: { type: 'chain', n: 64 }, rows: rows([0, 1, 2, 3].map(c => ['[dcinc, 5 dc, 2 dcdec, 5 dc, dcinc] *', c, 2]).concat([[4, 2]])) })] }) },
-  { id: 'square', name: 'Solid square', kind: 'Motif', bg: '#cfe05a', make: () => D({
-    title: 'Sunny square', about: 'A solid motif for blankets, bags and cushions.', tags: ['motif', 'square'], bg: '#cfe05a',
+  { id: 'square', name: 'Solid square', kind: 'From the center out', bg: '#cfe05a', make: () => D({
+    title: 'Sunny square', about: 'A solid square to join into blankets, bags and cushions.', tags: ['motif', 'square'], bg: '#cfe05a',
     colors: col(['Marigold', '#ffb11b'], ['Cream', '#fff4e0'], ['Sky', '#3f8fd2']), parts: [square(6, [0, 1, 2])] }) },
   { id: 'coaster', name: 'Shell coaster', kind: 'Flat round', bg: '#2f7fd6', make: () => D({
     title: 'Scallop coaster', about: 'An evening project with a shell edging.', tags: ['coaster', 'home'], bg: '#2f7fd6',

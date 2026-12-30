@@ -88,8 +88,6 @@ export class Stage {
     this.controls.addEventListener('start', () => { this.controls.autoRotate = false; this.userMoved = true; });
     this.mat = new THREE.MeshStandardMaterial({ map: yarnTexture(), bumpMap: yarnTexture(), bumpScale: 1.2, roughness: 0.95 });
     this.backMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide });
-    this.ringMat = new THREE.LineBasicMaterial({ color: 0x2c1a30, depthTest: false, transparent: true, opacity: 0.9 });
-    this.rings = new THREE.Group(); this.rings.renderOrder = 10;
     if (!mini) {
       this.gizmo = new TransformControls(this.camera, this.renderer.domElement); this.gizmo.setSize(0.8); this.scene.add(this.gizmo.getHelper());
       this.gizmo.addEventListener('dragging-changed', e => { this.controls.enabled = !e.value; if (!e.value && this.gizmo.object) { const o = this.gizmo.object; onMove?.(o.userData.i, o.position.toArray(), [o.rotation.x, o.rotation.y, o.rotation.z].map(a => a * 180 / Math.PI)); } });
@@ -139,7 +137,7 @@ export class Stage {
         X.multiplyScalar(l.w * 1.04); Z.multiplyScalar(it.w); m.makeBasis(X, Y, Z).setPosition(A); mesh.setMatrixAt(j, m);
         const f = 1 + (((k * 7919) % 17) / 17 - 0.5) * 0.09; col.copy(cols[l.c] || cols[0]).multiplyScalar(f); mesh.setColorAt(j, col);
       });
-      mesh.castShadow = mesh.receiveShadow = !this.mini; mesh.frustumCulled = false; mesh.userData.ks = ks; meshes.push(mesh); group.add(mesh);
+      mesh.castShadow = mesh.receiveShadow = !this.mini; mesh.frustumCulled = false; mesh.userData.ks = ks; mesh.userData.plain = mesh.instanceColor.array.slice(); meshes.push(mesh); group.add(mesh);
     }
     // inner surface: closes the gaps between solid stitches and is what the pointer hits
     const pos = [], vc = [], idx = [], solidIdx = [], faceRow = [], rowEnd = [];
@@ -177,14 +175,15 @@ export class Stage {
       p.back?.geometry.setDrawRange(0, end);
     }); this.dirty = true;
   }
-  highlight(i, rows) {
-    this.rings.traverse(o => o.geometry?.dispose()); this.rings.clear(); this.rings.removeFromParent();
-    const p = this.parts[i]; if (p && rows?.length) {
-      const pick = p.strips.filter(s => rows.includes(s.row)); if (pick.length) {
-        for (const pts of [pick[0].a, pick.at(-1).b]) { const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts.map(a => V(...a))), this.ringMat); l.renderOrder = 10; this.rings.add(l); }
-        p.group.add(this.rings);
-      }
-    } this.dirty = true;
+  // Tint the stitches of the selected rows: lighter on dark yarn, darker on light yarn
+  highlight(i, rows) { this.lit = [i, rows]; this.tint(true); }
+  tint(on) {
+    const [i, rows] = this.lit || [], want = new Set(on && rows || []);
+    this.parts.forEach((p, j) => p.meshes.forEach(m => {
+      const from = m.userData.plain, to = m.instanceColor.array, ks = m.userData.ks; let hit = false;
+      if (j === i && want.size) for (let k = 0; k < ks.length; k++) { const o = k * 3, sel = want.has(p.legs[ks[k]].row), dark = from[o] * 0.3 + from[o + 1] * 0.59 + from[o + 2] * 0.11 < 0.45; hit ||= sel; for (let c = 0; c < 3; c++) to[o + c] = sel ? (dark ? from[o + c] + (1 - from[o + c]) * 0.42 : from[o + c] * 0.62) : from[o + c]; }
+      if (!hit && m.userData.lit) to.set(from); if (hit || m.userData.lit) m.instanceColor.needsUpdate = true; m.userData.lit = hit;
+    })); this.dirty = true;
   }
   // Keep the whole piece in view as it changes size. If the person has turned or zoomed the view, keep their angle and closeness.
   follow() {
@@ -208,15 +207,15 @@ export class Stage {
   }
   arrange(i, mode) { if (!this.gizmo) return; if (i == null || !this.parts[i]) this.gizmo.detach(); else { this.gizmo.setMode(mode); this.gizmo.attach(this.parts[i].group); } this.dirty = true; }
   spin(on) { this.controls.autoRotate = on; this.controls.autoRotateSpeed = 2.2; this.dirty = true; }
-  // Clean render at any size, without the selection rings or gizmo
+  // Clean render at any size, without the selection tint or gizmo
   snapshot(w, h) {
-    const helper = this.gizmo?.getHelper(), vis = [this.rings.visible, helper?.visible], size = this.renderer.getSize(new THREE.Vector2()), pr = this.renderer.getPixelRatio(), pos = this.camera.position.clone(), tgt = this.controls.target.clone(), asp = this.camera.aspect;
-    this.rings.visible = false; if (helper) helper.visible = false;
+    const helper = this.gizmo?.getHelper(), vis = helper?.visible, size = this.renderer.getSize(new THREE.Vector2()), pr = this.renderer.getPixelRatio(), pos = this.camera.position.clone(), tgt = this.controls.target.clone(), asp = this.camera.aspect;
+    this.tint(false); if (helper) helper.visible = false;
     this.renderer.setPixelRatio(1); this.renderer.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
     const dir = pos.clone().sub(tgt).normalize(), keep = this.userMoved; this.closeUp = true; this.frame(); this.closeUp = false; if (keep) { const d = this.camera.position.distanceTo(this.controls.target); this.camera.position.copy(this.controls.target).addScaledVector(dir, d); this.camera.lookAt(this.controls.target); }
     this.renderer.render(this.scene, this.camera);
     const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(this.renderer.domElement, 0, 0);
-    this.rings.visible = vis[0]; if (helper) helper.visible = vis[1];
+    this.tint(true); if (helper) helper.visible = vis;
     this.renderer.setPixelRatio(pr); this.renderer.setSize(size.x, size.y); this.camera.aspect = asp; this.camera.position.copy(pos); this.controls.target.copy(tgt); this.camera.updateProjectionMatrix(); this.controls.update(); this.renderer.render(this.scene, this.camera);
     return c;
   }

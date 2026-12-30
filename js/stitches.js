@@ -27,17 +27,19 @@ export const STITCHES = [
   S('sk', 'Skip', 'Miss', 'miss', 1, [], 1, 'Leave the next stitch unworked.'),
   S('bob', 'Bobble', 'Bobble', 'bob', 1, ['bobble'], 1, 'Work 5 double crochet in the same stitch, but leave the last loop of each one on your hook. Yarn over and pull through all 6 loops.', { ukHow: 'Work 5 trebles in the same stitch, but leave the last loop of each one on your hook. Yarn over and pull through all 6 loops.' }),
 
+  S('invdec', 'Invisible decrease', 'Invisible decrease', 'invdec', 2, ['sc'], 2, 'Insert hook in the front loop only of each of the next 2 stitches, yarn over, pull through both front loops, yarn over, pull through the 2 loops left. Hardly shows on toys.'),
   S('blsc', 'Back loop single', 'Back loop double', 'bldc', 1, ['blo'], 2, 'Work a single crochet in the back loop only. Leaves a neat ridge.', { ukHow: 'Work a double crochet in the back loop only. Leaves a neat ridge.' }),
   S('flsc', 'Front loop single', 'Front loop double', 'fldc', 1, ['flo'], 2, 'Work a single crochet in the front loop only.', { ukHow: 'Work a double crochet in the front loop only.' }),
   S('inc3', '3 single in one', '3 double in one', 'inc3', 1, ['sc', 'sc', 'sc'], 2, 'Work 3 single crochet in the same stitch. Adds two stitches.', { ukHow: 'Work 3 double crochet in the same stitch. Adds two stitches.' }),
   S('hdcinc', 'Half double increase', 'Half treble increase', 'htrinc', 1, ['hdc', 'hdc'], 2, 'Work 2 half double crochet in the same stitch.', { ukHow: 'Work 2 half trebles in the same stitch.' }),
-  S('hdcdec', 'Half double decrease', 'Half treble decrease', 'htrdec', 2, ['hdc'], 2, 'Work 2 half double crochet together.', { ukHow: 'Work 2 half trebles together.' }),
+  S('hdcdec', 'Half double decrease', 'Half treble decrease', 'htrdec', 2, ['hdc'], 2, 'Work 2 half double crochet together.', { ukHow: 'Work 2 half trebles together.', abbr: 'hdc2tog', ukAbbr: 'htr2tog' }),
   S('dcinc', 'Double increase', 'Treble increase', 'trinc', 1, ['dc', 'dc'], 2, 'Work 2 double crochet in the same stitch.', { ukHow: 'Work 2 trebles in the same stitch.' }),
   S('dcinc3', '3 double in one', '3 treble in one', 'trinc3', 1, ['dc', 'dc', 'dc'], 2, 'Work 3 double crochet in the same stitch. Adds two stitches.', { ukHow: 'Work 3 trebles in the same stitch. Adds two stitches.' }),
   S('corner', 'Square corner', 'Square corner', 'corner', 2, ['dc', 'dc', 'ch', 'ch', 'dc', 'dc'], 2, 'Work (2 double crochet, chain 2, 2 double crochet) into the chain space at the corner.', { ukHow: 'Work (2 trebles, chain 2, 2 trebles) into the chain space at the corner.', yarn: 55 }),
-  S('dcdec', 'Double decrease', 'Treble decrease', 'trdec', 2, ['dc'], 2, 'Work 2 double crochet together.', { ukHow: 'Work 2 trebles together.' }),
-  S('fpdc', 'Front post double', 'Front post treble', 'fptr', 1, ['fp'], 2, 'Work a double crochet around the post from the front, so it stands proud.', { ukHow: 'Work a treble around the post from the front, so it stands proud.' }),
-  S('bpdc', 'Back post double', 'Back post treble', 'bptr', 1, ['bp'], 2, 'Work a double crochet around the post from the back, so it recedes.', { ukHow: 'Work a treble around the post from the back, so it recedes.' }),
+  S('sccorner', 'Single corner', 'Double corner', 'dc-corner', 2, ['sc', 'ch', 'ch', 'sc'], 2, 'Work (single crochet, chain 2, single crochet) into the chain space at the corner.', { ukHow: 'Work (double crochet, chain 2, double crochet) into the chain space at the corner.', abbr: 'sc-corner', yarn: 20 }),
+  S('dcdec', 'Double decrease', 'Treble decrease', 'trdec', 2, ['dc'], 2, 'Work 2 double crochet together.', { ukHow: 'Work 2 trebles together.', abbr: 'dc2tog', ukAbbr: 'tr2tog' }),
+  S('fpdc', 'Front post double', 'Front post treble', 'fptr', 1, ['fp'], 2, 'Work a double crochet around the upright part (the post) of the stitch below, going in and out from the front. It sticks out towards you.', { ukHow: 'Work a treble around the upright part (the post) of the stitch below, going in and out from the front. It sticks out towards you.' }),
+  S('bpdc', 'Back post double', 'Back post treble', 'bptr', 1, ['bp'], 2, 'Work a double crochet around the upright part (the post) of the stitch below, going in and out from the back. It sinks away from you.', { ukHow: 'Work a treble around the upright part (the post) of the stitch below, going in and out from the back. It sinks away from you.' }),
   S('puff', 'Puff', 'Puff', 'puff', 1, ['puff'], 2, '[Yarn over, insert hook, pull up a long loop] 4 times in the same stitch, yarn over, pull through all loops.'),
   S('pop', 'Popcorn', 'Popcorn', 'pop', 1, ['popcorn'], 2, 'Work 5 double crochet in one stitch, drop the loop, insert hook in the first of the 5, pull the loop through.', { ukHow: 'Work 5 trebles in one stitch, drop the loop, insert hook in the first of the 5, pull the loop through.' }),
   S('shell', 'Shell', 'Shell', 'shell', 1, ['dc', 'dc', 'dc', 'dc', 'dc'], 2, 'Work 5 double crochet in the same stitch.', { ukHow: 'Work 5 trebles in the same stitch.' }),
@@ -71,7 +73,7 @@ export function deriveCustom(c) {
     h: c.h || Math.max(0.4, ...out.map(b => BASES[b].h)) };
 }
 export function describeCustom(c, uk) {
-  const list = c.parts.map(p => { const s = BUILTIN.get(p.s); return `${p.n} ${uk ? s.ukAbbr : s.abbr}`; }).join(', ');
+  const list = c.parts.map(p => { const s = BUILTIN.get(p.s); return p.s === 'ch' ? `ch ${p.n}` : `${p.n} ${uk ? s.ukAbbr : s.abbr}`; }).join(', ');
   if (c.how === 'same') return `Work (${list}) in the same stitch.`;
   if (c.how === 'tog') return `Work (${list}) together, finishing as one stitch.`;
   return `Work ${list}, one after another.`;

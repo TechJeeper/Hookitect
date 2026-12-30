@@ -1,6 +1,6 @@
 // Turns a part (rows of tokens) into counted stitches, then into 3D positions.
 // No DOM and no three.js here, so it can be tested in Node.
-import { BASES, yarnOf } from './stitches.js';
+import { BASES, BUILTIN, yarnOf } from './stitches.js';
 
 export const MAX_LEGS = 24000;
 export const MAX_ROWS = 400;
@@ -148,8 +148,14 @@ export function cornerAt(R) {
 // The next round of a square. Double crochet squares turn on a chain space and gain 16 a round; single crochet
 // squares put 3 in the corner stitch and gain 8. `prev` is the row being worked into.
 export function squareRow(prev, count, s) {
-  const list = prev?.seq?.flatMap(t => t.g || [t]) || [], spaced = list.some(t => t.s === 'ch' || t.s === 'corner'), t = (st, n) => (n > 0 ? [{ s: st, n }] : []);
-  if (spaced) { const k = (count - 20) / 16 + 2; if (!Number.isInteger(k) || k < 2) return null; return [{ g: [...t('dc', 2 * k - 1), { s: 'corner', n: 1 }, ...t('dc', 2 * k - 4)], n: 0 }]; }
+  const list = prev?.seq?.flatMap(t => t.g || [t]) || [], corner = x => x === 'ch' || x === 'corner' || x === 'sccorner', t = (st, n) => (n > 0 ? [{ s: st, n }] : []);
+  if (list.some(x => corner(x.s))) {
+    const m = (count - 8) / 4; if (prev.seq.length !== 1 || !Number.isInteger(m) || m < 1) return null;
+    // stitches worked before the first corner of the last round
+    let p = 0; for (const x of list) { if (corner(x.s)) { p += x.s === 'ch' ? 0 : BUILTIN.get(x.s).out.length / 2 - 1; break; } const d = BUILTIN.get(x.s); if (!d) return null; p += d.out.length * (x.n || 1); }
+    if (p > m) return null; const st = s === 'sc' ? 'sc' : 'dc';
+    return [{ g: [...t(st, p), { s: s === 'sc' ? 'sccorner' : 'corner', n: 1 }, ...t(st, m - p)], n: 0 }];
+  }
   const k = (count - 12) / 8; if (!Number.isInteger(k) || k < 0) return null;
   const st = s === 'sc' ? 'sc' : 'dc', c = { s: s === 'sc' ? 'inc3' : 'dcinc3', n: 1 }, side = count / 4 - 1;
   return k ? [...t(st, k), c, { g: [...t(st, side), c], n: 3 }, ...t(st, side - k)] : [{ g: [c, ...t(st, side)], n: 0 }];
@@ -191,23 +197,23 @@ function layoutRound(comp, part, u) {
     }
   }
   const strips = []; // surface used for backing and picking
-  const seg = P.square ? 8 : 40;
+  const seg = P.square ? 8 : 40, shallow = !P.square && Math.max(...P.y) - Math.min(...P.y) < Math.max(...P.r) * 0.7, inner = (shallow ? 0.12 : -0.14) * w; // circles are looked at from both sides
   for (let i = 1; i < n; i++) {
     const a = [], b = [];
     for (let k = 0; k <= seg; k++) {
       const f = k / seg;
-      a.push(at(i - 1, f - phase[i - 1], 1, -0.14 * w).p); b.push(at(i, f - phase[i], 1, -0.14 * w).p);
+      a.push(at(i - 1, f - phase[i - 1], 1, inner).p); b.push(at(i, f - phase[i], 1, inner).p);
     }
     strips.push({ row: i, a, b });
   }
   const ys = P.y, rm = Math.max(...P.r);
   const size = P.square ? { w: rm * 2, h: rm * 2, flat: true } : { d: rm * 2, h: Math.max(...ys) - Math.min(...ys) };
   const shape = [];
-  P.excess.forEach((e, i) => { if (i > 1 && !P.square && e > 1.2) shape.push({ row: i, item: comp.rows[i].item, kind: 'ruffle' }); });
+  P.excess.forEach((e, i) => { if (i > 1 && !P.square && e > 1.2 && !comp.rows[i].legs.some(l => l.multi > 4)) shape.push({ row: i, item: comp.rows[i].item, kind: 'ruffle' }); });
   return { legs, strips, size, shape };
 }
 
-function layoutFlat(comp, part, u) {
+function layoutFlat(comp, part, u, border) {
   const { w, h } = u, n = comp.rows.length, X = [], Y = [0], off = [];
   // x of position p (in worked order) on row i; rows alternate direction because the work is turned
   const xs = (i, p) => X[i].x0 + X[i].d * p * w;
@@ -255,18 +261,38 @@ function layoutFlat(comp, part, u) {
     for (let k = 0; k <= S; k++) { const f = k / S; a.push(at(i - 1, (1 - f) * M, 1, -0.12 * w)); b.push(at(i, f * N, 1, -0.12 * w)); }
     strips.push({ row: i, a, b });
   }
-  return { legs, strips, size: { w: maxX - minX, h: Y[n - 1], flat: true }, shape: [] };
+  const size = { w: maxX - minX, h: Y[n - 1], flat: true };
+  if (border) { // four edges, each stretched at both ends so the corners meet
+    const side = right => Array.from({ length: n }, (_, i) => { const e = [0, comp.rows[i].count].map(p => at(i, p, 1)).sort((a, b) => a[0] - b[0]); return e[right ? 1 : 0]; });
+    const along = (i, N) => Array.from({ length: 41 }, (_, k) => at(i, (k / 40) * N, 1)).sort((a, b) => a[0] - b[0]);
+    const edges = [[along(0, border.base), [1, 0], [0, -1], border.base], [side(true), [0, 1], [1, 0], border.side], [along(n - 1, border.top).reverse(), [-1, 0], [0, 1], border.top], [side(false).reverse(), [0, -1], [-1, 0], border.side]];
+    border.rounds.forEach((_, k) => { for (const [pts, d, m, N] of edges) {
+      const q = N + 2 * (k + 1), len = pts.slice(1).reduce((a, p, i) => a + Math.hypot(p[0] - pts[i][0], p[1] - pts[i][1]), 0);
+      const spot = (f, ext, up) => { const s = -ext + f * (len + 2 * ext), t = Math.max(0, Math.min(1, s / len)) * (pts.length - 1), i = Math.min(pts.length - 2, Math.floor(t)), g = t - i, over = s < 0 ? s : Math.max(0, s - len); return [0, 1].map(x => lerp(pts[i][x], pts[i + 1][x], g) + d[x] * over + m[x] * up).concat(0); };
+      for (let j = 0; j < q; j++) { const f = (j + 0.5) / q; legs.push({ base: 'sc', c: border.c, row: n + k, a: spot(f, k * h, k * h), b: spot(f, (k + 1) * h, (k + 1) * h), n: nn, w: (len + 2 * (k + 1) * h) / q }); }
+    } });
+    size.w += 2 * border.rounds.length * h; size.h += 2 * border.rounds.length * h;
+  }
+  return { legs, strips, size, shape: [] };
 }
 
-export const layoutPart = (comp, part, gauge) => (part.mode === 'flat' ? layoutFlat : layoutRound)(comp, part, unitSize(gauge));
+export const layoutPart = (comp, part, gauge) => (part.mode === 'flat' ? layoutFlat : layoutRound)(comp, part, unitSize(gauge), borderOf(comp, part, gauge));
 
 // ---------- helpers for building rows ----------
 const FAMILY = { sc: ['sc', 'inc', 'dec'], hdc: ['hdc', 'hdcinc', 'hdcdec'], dc: ['dc', 'dcinc', 'dcdec'] };
+// The stitch a row is mostly made of
 export function mainStitch(row) {
-  const flat = (row?.seq || []).flatMap(t => t.g || [t]);
-  const hit = flat.map(t => t.s).find(s => ['hdc', 'hdcinc', 'hdcdec', 'dc', 'dcinc', 'dcdec', 'dcinc3', 'corner', 'tr', 'dtr'].includes(s));
-  if (hit === 'tr' || hit === 'dtr') return hit;
-  return hit?.startsWith('hdc') ? 'hdc' : hit ? 'dc' : 'sc';
+  const n = {}, add = (t, m) => { const b = BUILTIN.get(t.s)?.out[0], k = !b || b === 'ch' || b === 'slst' ? null : b === 'fp' || b === 'bp' ? 'dc' : BUILTIN.has(b) ? b : 'sc'; if (k) n[k] = (n[k] || 0) + (t.n || 40) * m; };
+  for (const t of row?.seq || []) if (t.g) t.g.forEach(x => add(x, t.n || 40)); else add(t, 1);
+  return Object.entries(n).sort((a, b) => b[1] - a[1])[0]?.[0] || 'sc';
+}
+// Chains that lift you to the height of the row. They match its first stitch, not its tallest one.
+export const turnCh = r => { const h = r.legs[0]?.deco ? r.h : r.legs[0]?.h ?? r.h; return h <= 0.5 ? 0 : h <= 1 ? 1 : h <= 1.6 ? 2 : h <= 2 ? 3 : h <= 3 ? 4 : 5; };
+// A single crochet border round a flat piece: what it is worked into, and how many stitches each round has
+export function borderOf(comp, part, gauge) {
+  const n = comp.rows.length; if (!part.border || n < 2 || !comp.rows[n - 1].count) return null; const { w, h } = unitSize(gauge);
+  const top = comp.rows[n - 1].count, base = comp.rows[0].count, side = Math.max(1, Math.round((comp.rows.slice(1).reduce((a, r) => a + r.h, 0) * h) / w));
+  return { top, base, side, c: part.border.c, rounds: Array.from({ length: part.border.n }, (_, k) => top + base + side * 2 + 8 * (k + 1)) };
 }
 export function shapeRow(count, delta, stitch = 'sc') {
   const [s, inc, dec] = FAMILY[stitch] || FAMILY.sc, D = Math.abs(delta), up = delta > 0;

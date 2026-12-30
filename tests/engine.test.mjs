@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { STITCHES, stitchMap, deriveCustom } from '../js/stitches.js';
 import { parseSeq, statedCount, formatSeq, lookupFor } from '../js/notation.js';
-import { compilePart, layoutPart, shapeRow, squareRow, resolveSeq, mainStitch, tally } from '../js/engine.js';
+import { compilePart, layoutPart, shapeRow, squareRow, resolveSeq, mainStitch, tally, borderOf } from '../js/engine.js';
 import { backupFile, backupCode, readBackup, isBackup, sanitize, encode, decode, pack, unpack, newPart, pngWithText, codeFromPng } from '../js/codec.js';
 import { isBlank, TEMPLATES, SHAPES, ballRows } from '../js/templates.js';
 import { buildPattern, toText, toHtml, analyse } from '../js/pattern.js';
+import { chartSvg } from '../js/chart.js';
 import { colorName, autoNamed } from '../js/colors.js';
 
 const sm = stitchMap({ custom: [] }), G = { st: 16, rows: 18 };
@@ -73,7 +74,7 @@ test('hostile or broken codes are refused or cleaned', async () => {
   await assert.rejects(decode('hello')); await assert.rejects(decode('HOOK1.abcd'));
   const code = await encode(TEMPLATES[0].make()); await assert.rejects(decode(code.slice(0, -30)));
   const d = sanitize({ title: '<img src=x onerror=alert(1)>', colors: [{ name: 'x', hex: 'red;}' }], custom: [{ id: '~a', abbr: 'sc', name: 'x', parts: [{ s: 'sc', n: 1 }] }], parts: [{ start: { n: 1e9 }, rows: [{ seq: [{ s: '__proto__', n: 5 }, { s: 'sc', n: 1e12 }], x: 1e9, c: -4 }] }] });
-  assert.equal(d.custom.length, 0); assert.equal(d.parts[0].rows[0].seq[0].n, 999); assert.equal(d.parts[0].rows[0].x, 200); assert.match(d.colors[0].hex, /^#/);
+  assert.equal(d.custom[0].abbr, 'sc-2'); assert.equal(d.parts[0].rows[0].seq[0].n, 999); assert.equal(d.parts[0].rows[0].x, 200); assert.match(d.colors[0].hex, /^#/);
   assert.ok(!toHtml(buildPattern(d)).includes('<img src=x')); assert.ok(compilePart(d.parts[0], sm).total <= 24000);
   for (const x of [null, 5, 'a', [], { parts: 'x' }, { parts: [null, { rows: [null, { loop: 'x' }] }] }]) analyse(sanitize(x));
 });
@@ -138,7 +139,7 @@ test('rows can be typed the way published patterns write them', () => {
     ['sc2tog', 'dec'], ['[sc 3, inc] 4 times', '[3 sc, inc] x4'], ['sc in each st across', 'sc *'], ['2 sc in each st around (12)', 'inc *'], ['1 sc in each st around', 'sc *'],
     ['Rnd 3: *Sc in next st, 2 sc in next st; rep from * around. (18)', '[sc, inc] *'], ['(sc in next 4 sts, 2 sc in next st) 6 times (36)', '[4 sc, inc] x6'], ['sc in next 5 sts, sc2tog, sc in each st across', '5 sc, dec, sc *'],
     ['Row 2: Ch 1, turn. Sc in each st across. (25 sts)', 'sc *'], ['Make 6 sc into the magic loop.', '6 sc'], ['(3 sc, dec) x 6. (24 sts)', '[3 sc, dec] x6'], ['Dec around x 6.', 'dec x6'], ['(sc, sc inc, sc) repeat around', '[sc, inc, sc] *'],
-    ['1 sc, 1 increase, [2 sc, 1 increase] x5, 1 sc', 'sc, inc, [2 sc, inc] x5, sc'], ['[2 dc in next st, dc in next 4 sts] around', '[dcinc, 4 dc] *'], ['3 dc in same st, dc in next 2 sts', 'dcinc3, 2 dc'], ['2 inc, 4 sc', '2 inc, 4 sc'], ['30 sc', '30 sc'], ['sl st 3', '3 slst'], ['sl st in next 3 sts', '3 slst'], ['sl st around', 'slst *'], ['*sc 2, sc2tog* repeat 6 times', '[2 sc, dec] x6'], ['*sc, inc* x 6', '[sc, inc] x6'], ['*sc, inc* around', '[sc, inc] *'], ['BLO sc around', 'blsc *'], ['sc in BLO around', 'blsc *'], ['sc blo around', 'blsc *'], ['[3 dc, (2 dc, ch 2, 2 dc) in ch-2 sp] x4', '[3 dc, corner] x4'], ['[sc, inc] 3x', '[sc, inc] x3'], ['(sc 1, inc)3', '[sc, inc] x3'], ['sc12', '12 sc'], ['sc around, join with sl st', 'sc *'], ['inc3, 2 sc', 'inc3, 2 sc'], ['[dcdec, slst] x3', '[dcdec, slst] x3'], ['sc 3@B', '3 sc@B'],
+    ['1 sc, 1 increase, [2 sc, 1 increase] x5, 1 sc', 'sc, inc, [2 sc, inc] x5, sc'], ['[2 dc in next st, dc in next 4 sts] around', '[dcinc, 4 dc] *'], ['3 dc in same st, dc in next 2 sts', 'dcinc3, 2 dc'], ['2 inc, 4 sc', '2 inc, 4 sc'], ['30 sc', '30 sc'], ['sl st 3', '3 slst'], ['sl st in next 3 sts', '3 slst'], ['sl st around', 'slst *'], ['*sc 2, sc2tog* repeat 6 times', '[2 sc, dec] x6'], ['*sc, inc* x 6', '[sc, inc] x6'], ['*sc, inc* around', '[sc, inc] *'], ['BLO sc around', 'blsc *'], ['sc in BLO around', 'blsc *'], ['sc blo around', 'blsc *'], ['[3 dc, (2 dc, ch 2, 2 dc) in ch-2 sp] x4', '[3 dc, corner] x4'], ['[sc, inc] 3x', '[sc, inc] x3'], ['(sc 1, inc)3', '[sc, inc] x3'], ['sc12', '12 sc'], ['sc around, join with sl st', 'sc *'], ['inc3, 2 sc', 'inc3, 2 sc'], ['[dcdec, slst] x3', '[dc2tog, slst] x3'], ['sc 3@B', '3 sc@B'],
   ]) assert.equal(t(a).replace(/^6 dec$/, 'dec x6'), b, a);
   for (const bad of ['foo', '[sc, inc', 'sc foo']) assert.throws(() => t(bad));
 });
@@ -175,3 +176,17 @@ test('a row left with no stitches still draws', () => {
   const p = newPart({ mode: 'flat', start: { type: 'chain', n: 12 }, rows: ['sc *', 'sk *'].map(q => ({ seq: P(q), c: 0, x: 1 })) }), l = layoutPart(compilePart(p, sm), p, G);
   assert.ok(l.strips.every(s => [...s.a, ...s.b].flat().every(Number.isFinite)));
 });
+test('a custom stitch is never lost to a name we use', () => {
+  const mk = (id, abbr) => ({ id, name: 'Mine', abbr, parts: [{ s: 'dc', n: 3 }], how: 'same', look: 'auto', text: '' });
+  const d = sanitize({ custom: [mk('~sc123', 'invdec'), mk('~dc999', 'fan'), mk('~abcde', 'fan')], parts: [newPart({ rows: [{ seq: [{ s: '~sc123', n: 4 }, { s: '~dc999', n: 2 }, { s: '~abcde', n: 1 }], c: 0, x: 1 }] })] });
+  assert.equal(new Set(d.custom.map(c => c.abbr)).size, 3); assert.equal(d.parts[0].rows[0].seq.length, 3); assert.deepEqual(unpack(pack(d)), d);
+});
+test('borders go round a flat piece and lie flat', () => {
+  const p = newPart({ mode: 'flat', start: { type: 'chain', n: 20 }, rows: [{ seq: P('sc *'), c: 0, x: 18, note: '' }], border: { n: 2, c: 1 } }), d = sanitize({ gauge: { yarn: 4, st: 16, rows: 18, hook: 5 }, parts: [p] }), c = compilePart(d.parts[0], sm), b = borderOf(c, d.parts[0], d.gauge), l = layoutPart(c, d.parts[0], d.gauge);
+  assert.deepEqual(b.rounds, [80, 88]); assert.equal(l.legs.length - c.total, 168); assert.ok(l.legs.every(x => [...x.a, ...x.b, x.w].every(Number.isFinite)));
+  assert.ok(Math.abs(l.size.w - (12.5 + 4 * 10 / 18)) < 0.05); assert.deepEqual(unpack(pack(d)), d); assert.match(toText(buildPattern(d)), /Border 1: Change to Cream\. Ch 1\. [^\n]*\(80\)/); assert.match(chartSvg(c, d.parts[0], d.colors, { gauge: d.gauge }), /<svg/);
+});
+test('assembly says what each part is fixed to', () => {
+  const t = toText(buildPattern(TEMPLATES.find(x => x.id === 'bear').make())); assert.match(t, /both ear pieces to the head/); assert.match(t, /both arm pieces to the body/); assert.match(t, /nose to the (muzzle|head)/); assert.match(t, /both eye pieces to the head/);
+});
+test('even rows follow the main stitch', () => { assert.equal(mainStitch({ seq: P('10 sc, hdc, dc') }), 'sc'); assert.equal(mainStitch({ seq: P('[dc, dcinc] *') }), 'dc'); });

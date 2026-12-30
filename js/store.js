@@ -17,7 +17,7 @@ export const store = {
     return ![...TEMPLATES.map(t => pack(t.make())), ...Object.values(read(LIB, {})).map(e => e.p)].some(p => JSON.stringify(p) === me);
   },
   keep() { if (this.worthKeeping()) this.save(); },
-  scratch() { this.open(scratch()); write(CUR, 'scratch'); },
+  scratch() { const d = scratch(); if (this.prefs.gauge) d.gauge = { ...this.prefs.gauge }; this.open(d); write(CUR, 'scratch'); },
   open(design, id = uid(), saved = false) { this.keep(); this.d = sanitize(design); this.id = id; this.saved = saved; this.undo = []; this.redo = []; if (saved) write(CUR, id); },
   openSaved(id) { const e = read(LIB, {})[id]; if (!e) return false; try { this.open(unpack(e.p), id, true); return true; } catch { return false; } },
   boot() { if (read(CUR, null) === 'scratch') return this.scratch(); return this.openSaved(read(CUR, null)) || (this.open(TEMPLATES[0].make()), false); },

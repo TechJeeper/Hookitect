@@ -47,4 +47,5 @@ export function stepper(label, value, lo, hi, set) {
 }
 export function download(name, data, type) { const u = URL.createObjectURL(data instanceof Blob ? data : new Blob([data], { type })); h('a', { href: u, download: name }).click(); setTimeout(() => URL.revokeObjectURL(u), 5000); }
 export async function copy(text) { try { await navigator.clipboard.writeText(text); return true; } catch { const t = h('textarea', { value: text }); (document.querySelector('dialog[open]') || document.body).append(t); t.select(); const ok = document.execCommand('copy'); t.remove(); return ok; } }
+export const hush = () => $('#toast').classList.remove('on');
 export const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'pattern';

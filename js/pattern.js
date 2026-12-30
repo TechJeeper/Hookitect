@@ -1,6 +1,6 @@
 // Written pattern generator: one structured document, rendered as text, Markdown or HTML.
-import { stitchMap, abbrOf, nameOf, howOf, YARNS, BASES } from './stitches.js';
-import { compilePart, layoutPart, unitSize, tally } from './engine.js';
+import { stitchMap, abbrOf as shortOf, nameOf, howOf, YARNS, BASES } from './stitches.js';
+import { compilePart, layoutPart, unitSize, tally, turnCh, borderOf } from './engine.js';
 
 const inch = cm => cm / 2.54;
 const f1 = n => (Math.round(n * 10) / 10).toString();
@@ -17,12 +17,13 @@ export function analyse(design, compiled) {
     for (const [k, v] of Object.entries(c.yarn)) yarn[k] = (yarn[k] || 0) + (v * w * m) / 100;
     for (const r of c.rows) { stitches += r.count * m * (r.no ? 1 : 0); for (const t of r.tokens) for (const s of t.g || [t]) if (t.n) used.set(s.s, sm.get(s.s)); }
   });
+  design.parts.forEach((p, i) => { const b = borderOf(comps[i], p, design.gauge); if (!b) return; const n = b.rounds.reduce((x, y) => x + y, 0) * (p.pair ? 2 : 1); stitches += n; yarn[b.c] = (yarn[b.c] || 0) + (n * BASES.sc.yarn * w) / 100; });
   const list = [...used.values()], lv = list.some(s => s.custom) || list.some(s => ['fpdc', 'bpdc', 'pop', 'cl', 'dtr', 'lpst'].includes(s.id)) ? 2 : list.some(s => s.level === 2 || s.id === 'bob' || s.id === 'tr') || design.parts.length > 3 ? 1 : 0;
   return { sm, comps, used: list, yarn, stitches, level: ['Beginner', 'Easy', 'Intermediate'][lv] };
 }
 
-// The starting chain matches the first stitch, not the tallest one in the row
-const turnCh = r => { const h = r.legs[0]?.deco ? r.h : r.legs[0]?.h ?? r.h; return h <= 0.5 ? 0 : h <= 1 ? 1 : h <= 1.6 ? 2 : h <= 2 ? 3 : h <= 3 ? 4 : 5; };
+// Published patterns write these as two words
+const abbrOf = (s, T) => (s.id === 'blsc' || s.id === 'flsc' ? `${s.id === 'blsc' ? 'BLO' : 'FLO'} ${T === 'UK' ? 'dc' : 'sc'}` : shortOf(s, T));
 
 function seqText(r, design, sm, { ring, cont }) {
   const T = design.terms, a = id => abbrOf(sm.get(id), T);
@@ -44,14 +45,27 @@ function seqText(r, design, sm, { ring, cont }) {
   return ring ? `into the ring: ${s}` : s;
 }
 
+// Which part each one is fixed to: starting from the first part, always the nearest piece already in place
+export function joins(design, comps) {
+  const pts = design.parts.map((p, i) => {
+    const [a, b, c] = p.rot.map(x => (x * Math.PI) / 180), all = layoutPart(comps[i], p, design.gauge).strips.flatMap(s => s.b), step = Math.max(1, Math.floor(all.length / 150));
+    const turn = ([x, y, z]) => { let t; t = [x * Math.cos(c) - y * Math.sin(c), x * Math.sin(c) + y * Math.cos(c), z]; t = [t[0] * Math.cos(b) + t[2] * Math.sin(b), t[1], t[2] * Math.cos(b) - t[0] * Math.sin(b)]; t = [t[0], t[1] * Math.cos(a) - t[2] * Math.sin(a), t[1] * Math.sin(a) + t[2] * Math.cos(a)]; return t.map((v, k) => v + p.pos[k]); };
+    const out = all.filter((_, k) => k % step === 0).map(turn); return out.length ? out : [p.pos];
+  });
+  const gap = (i, k) => { let m = Infinity; for (const p of pts[i]) for (const q of pts[k]) m = Math.min(m, Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2])); return m; };
+  const placed = [0], left = design.parts.map((_, i) => i).slice(1), out = [];
+  while (left.length) { let best = [Infinity]; for (const i of left) for (const k of placed) { const g = gap(i, k); if (g < best[0]) best = [g, i, k]; } const i = best[1] ?? left[0]; out.push([i, best[2] ?? 0]); placed.push(i); left.splice(left.indexOf(i), 1); }
+  return out;
+}
+
 export function buildPattern(design, analysis) {
   const A = analysis || analyse(design), { sm, comps } = A, T = design.terms, g = design.gauge;
   const doc = { title: design.title, by: design.by, about: design.about, tags: design.tags, level: A.level, stitches: A.stitches, sections: [], parts: [] };
   const totalYarn = Object.values(A.yarn).reduce((a, b) => a + b, 0);
   doc.metres = totalYarn * 1.1;
-  const sizes = design.parts.map((p, i) => { const s = layoutPart(comps[i], p, g).size; return s.flat ? `${dim(s.w)} wide, ${dim(s.h)} tall` : s.h < s.d * 0.12 ? `${dim(s.d)} across` : `${dim(s.d)} across, ${dim(s.h)} tall`; });
-  doc.sizes = sizes;
   const isClosed = (p, c) => p.mode === 'round' && p.form === 'round' && c.rows.at(-1).count <= 8 && c.rows.length > 4;
+  const sizes = design.parts.map((p, i) => { const s = layoutPart(comps[i], p, g).size; return s.flat ? `${dim(s.w)} wide, ${dim(s.h)} tall` : s.h < s.d * 0.12 ? `${dim(s.d)} across` : `${dim(s.d)} across, ${dim(s.h)} tall${design.parts.length === 1 && p.mode === 'round' && !isClosed(p, comps[i]) && s.h > s.d * 0.3 ? `, ${dim(s.d * Math.PI)} around` : ''}`; });
+  doc.sizes = sizes;
   // hats, tubes and other single open pieces keep their shape without stuffing
   const stuffs = design.parts.map((p, i) => p.mode === 'round' && p.form === 'round' && p.stuff > 0.25 && comps[i].rows.length > 4 && (isClosed(p, comps[i]) || design.parts.length > 1));
   const stuffed = stuffs.some(Boolean), ring1 = design.parts.some(p => p.mode === 'round' && p.start.type === 'ring'), spiral = design.parts.some(p => p.mode === 'round' && p.join === 'spiral');
@@ -107,6 +121,10 @@ export function buildPattern(design, analysis) {
       let j = i + 1; while (j < body.length && body[j].sig === b.sig && !body[j].lead && !body[j].note && body[j].loop === b.loop) j++;
       lines.push({ label: j - i > 1 ? `${R}s ${b.no}–${body[j - 1].no}` : `${R} ${b.no}`, text: b.lead + b.text, note: b.note, row: b.no, end: body[j - 1].no }); i = j;
     }
+    const bd = borderOf(comp, p, g); if (bd) {
+      const S = T === 'UK' ? 'dc' : 'sc', J = T === 'UK' ? 'Ss' : 'Slst', lead = cs(bd.c);
+      bd.rounds.forEach((n, k) => lines.push({ label: `Border ${k + 1}`, row: comp.rows.length + k, end: comp.rows.length + k, text: k ? `Ch 1. ${S[0].toUpperCase() + S.slice(1)} in each st around, with 3 ${S} in the middle st of each corner. ${J} to the first st to join. (${n})` : `${lead}Ch 1. Work round the whole piece: 1 ${S} in each st along the top, ${bd.side} ${S} spaced evenly down each side, and 1 ${S} in each st along the starting chain. In each of the 4 corner sts, work 3 ${S} instead of 1. ${J} to the first st to join. (${n})` }));
+    }
     const closed = isClosed(p, comp);
     const fin = (!stuffs[pi] ? '' : closed ? 'Stuff before the opening gets too small to work through. ' : 'Stuff the piece, leaving the end open. ') + (closed && pi ? 'Fasten off, leaving a long tail. Thread it through the last stitches, pull tight to close, then keep the rest for sewing.' : closed ? 'Fasten off, thread the tail through the last stitches and pull tight to close.' : design.parts.length > 1 ? 'Fasten off, leaving a long tail for sewing.' : 'Fasten off and weave in the ends.');
     lines.push({ label: 'Finish', text: fin });
@@ -115,14 +133,16 @@ export function buildPattern(design, analysis) {
   // list exactly the stitches the instructions mention
   const said = [...doc.parts.flatMap(p => p.lines.map(l => l.text)), ...A.used.filter(s => s.custom).map(s => howOf(s, T))].join(' '), names = new Set(said.match(/[A-Za-z][\w-]*/g)?.map(x => x.toLowerCase()));
   const plain = [...sm.values()].filter(s => !s.custom && names.has(abbrOf(s, T).toLowerCase()) && (s.id === 'sk' || abbrOf(s, T) !== nameOf(s, T).toLowerCase()));
+  if (/\bBLO\b/i.test(said)) abbr.items.push(`BLO: back loop only`); if (/\bFLO\b/i.test(said)) abbr.items.push('FLO: front loop only');
   abbr.items.push('st: stitch', ...plain.map(s => (s.id === 'sk' ? `${abbrOf(s, T)}: leave the next stitch unworked` : `${abbrOf(s, T)}: ${nameOf(s, T).toLowerCase()}`)));
   // and explain each one, including the plain stitches an increase or a corner is made of
-  const need = new Set(A.used.filter(s => s.custom || names.has(abbrOf(s, T).toLowerCase())).map(s => s.id)); for (const s of plain) need.add(s.id);
+  const need = new Set(A.used.filter(s => s.custom || (abbrOf(s, T).includes(' ') ? said.toLowerCase().includes(abbrOf(s, T).toLowerCase()) : names.has(abbrOf(s, T).toLowerCase()))).map(s => s.id)); for (const s of plain) need.add(s.id);
   for (const id of [...need]) for (const b of sm.get(id).out) if (['sc', 'hdc', 'dc', 'tr', 'dtr', 'ch'].includes(b)) need.add(b);
   if (/\bch \d/i.test(said)) need.add('ch'); need.delete('sk');
   how.items.push(...[...sm.values()].filter(s => need.has(s.id)).map(s => `${nameOf(s, T)} (${abbrOf(s, T)}): ${howOf(s, T)}`));
   if (design.parts.length > 1) {
-    const asm = design.parts.map((p, i) => ({ p, i })).slice(1).map(({ p }) => `Pin ${p.pair ? `both ${p.name.toLowerCase()} pieces` : /\d$/.test(p.name) ? p.name : `the ${p.name.toLowerCase()}`} in place, checking against the 3D view, then sew with the tail.`);
+    const asm = joins(design, comps).map(([i, k]) => { const p = design.parts[i], q = design.parts[k], nm = x => (/\d$/.test(x.name) ? x.name : `the ${x.name.toLowerCase()}`), what = p.pair ? `both ${p.name.toLowerCase()} pieces` : nm(p), S = T === 'UK' ? 'dc' : 'sc';
+      return p.attach === 'crochet' ? `Hold the open edge of ${what} against ${nm(q)}, checking against the 3D view. Join them with a row of ${S} worked through both layers, then fasten off.` : `Pin ${what} to ${nm(q)}, checking against the 3D view, then sew in place with the tail.`; });
     doc.sections.push({ title: 'Assembly', after: true, items: [...asm, 'Weave in all remaining ends.'] });
   }
   return doc;
@@ -156,7 +176,7 @@ export function toHtml(doc, { image, code, url } = {}) {
 <meta name="description" content="${desc}"><meta name="generator" content="Hookitect">${doc.by ? `<meta name="author" content="${esc(doc.by)}">` : ''}<meta name="keywords" content="${esc(['crochet pattern', ...doc.tags].join(', '))}">
 <meta property="og:type" content="article"><meta property="og:title" content="${esc(doc.title)}"><meta property="og:description" content="${desc}">
 <script type="application/ld+json">${JSON.stringify(jsonLd(doc, url)).replace(/</g, '\\u003c')}</script>
-<style>body{font:16px/1.55 system-ui,sans-serif;max-width:46rem;margin:0 auto;padding:24px 16px;color:#2c1a30;background:#fff}h1{font-size:2.2rem;line-height:1.1;margin:.6em 0 .2em}h2{font-size:1.2rem;margin:1.6em 0 .4em}img{width:100%;border-radius:12px}ul{padding-left:1.2em;margin:0}dl{margin:0}dl div{display:grid;grid-template-columns:8.5rem 1fr;gap:12px;padding:7px 0;border-top:1px solid #e6dfe8;break-inside:avoid}dt{font-weight:650}dd{margin:0}small{color:#6b5a70}code{overflow-wrap:anywhere;font-size:11px}</style></head><body>
+<style>body{font:16px/1.55 system-ui,sans-serif;max-width:46rem;margin:0 auto;padding:24px 16px;color:#2c1a30;background:#fff}h1{font-size:2.2rem;line-height:1.1;margin:.6em 0 .2em}h2{font-size:1.2rem;margin:1.6em 0 .4em;break-after:avoid}li,small{break-inside:avoid}dl div:first-child,dl div:nth-child(2){break-after:avoid}img{width:100%;border-radius:12px}ul{padding-left:1.2em;margin:0}dl{margin:0}dl div{display:grid;grid-template-columns:8.5rem 1fr;gap:12px;padding:7px 0;border-top:1px solid #e6dfe8;break-inside:avoid}dt{font-weight:650}dd{margin:0}small{color:#6b5a70}code{overflow-wrap:anywhere;font-size:11px}</style></head><body>
 ${image ? `<img src="${image}" alt="3D view of ${esc(doc.title)}">` : ''}<h1>${esc(doc.title)}</h1><p>${doc.by ? `Designed by ${esc(doc.by)}. ` : ''}${esc(doc.about)} Level: ${doc.level}.</p>
 ${doc.sections.filter(s => !s.after).map(sec).join('')}
 ${doc.parts.map(p => `<section><h2>${esc(p.name)}${p.make > 1 ? ` (make ${p.make})` : ''}</h2><dl>${p.lines.map(l => `<div><dt>${esc(l.label)}</dt><dd>${esc(l.text)}${l.note ? `<br><small>${esc(l.note)}</small>` : ''}</dd></div>`).join('')}</dl></section>`).join('')}

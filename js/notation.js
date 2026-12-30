@@ -11,11 +11,12 @@ export function plainRow(text) {
   let t = String(text).replace(/[×✕]/g, 'x').replace(/\s+/g, ' ').trim();
   t = t.replace(/^(?:rnds?|rounds?|rows?|r)\s*\d+(?:\s*[-–]\s*\d+)?\s*[:.)-]\s*/i, '').replace(/[.\s]*[([{]?\s*[-–=]?\s*\b\d+\s*(?:sts?|stitches|sc|dc|hdc|tr)?\s*(?:total)?[)\]}]\s*\.?$/i, m => (/^[.\s]*[([{]/.test(m) ? '' : m)).replace(/\.$/, '');
   t = t.replace(/,?\s*\b(?:and )?(?:sl ?st|ss)\b (?:in|into|to)\b.*?\b(?:join|first \w+|top.*)$/i, '').replace(/,?\s*\b(?:join|turn)\b\.?$/i, '').replace(/^ch \d+[^,.]*[,.]\s*(?:turn[,.]?\s*)?(?=\S)/i, '').replace(/^turn[,.]?\s*/i, '');
-  t = t.replace(/\binv(?:isible)?\.? dec(?:rease)?\b/gi, 'dec').replace(/\b(?:(?:2 )?sc )?inc(?:rease)?s?\b/gi, 'inc').replace(/\b(?:sc )?dec(?:rease)?s?\b/gi, 'dec').replace(/\bsingle crochets?\b/gi, 'sc').replace(/\bdouble crochets?\b/gi, 'dc');
+  t = t.replace(/\binv(?:isible)?\.? dec(?:rease)?s?\b/gi, 'invdec').replace(/\b(?:(?:2 )?sc )?inc(?:rease)?s?\b/gi, 'inc').replace(/\b(?:sc )?dec(?:rease)?s?\b/gi, 'dec').replace(/\bsingle crochets?\b/gi, 'sc').replace(/\bdouble crochets?\b/gi, 'dc');
   t = t.replace(/\b(?:to|till|until)(?: the)? end(?: of (?:the )?(?:row|round))?\b/gi, 'across').replace(/^(?:make|work)\s+/i, '').replace(/\b(?:around|across)\s+(?=x\s*\d)/gi, '');
   t = t.replace(/\b1 (?=(?:sc|hdc|dc|tr|htr) in(?:to)? )/gi, '');
   t = t.replace(/[,;.]?\s*(?:and )?join(?:ed)? with (?:a )?(?:sl[ .-]?st|slst|ss)\b.*$/i, '').replace(/\bsl[ .-]st(?:itch(?:es)?)?\b\.?/gi, 'slst')
     .replace(/\(\s*2 (dc|tr), (?:ch 2|2 ch), 2 \1\s*\) in(?:to)? (?:the )?(?:each |next )?(?:corner(?: ch[- ]?2)?|ch[- ]?2)(?:[ -]?sp(?:ace)?)?/gi, 'corner')
+    .replace(/\(\s*(sc|dc), (?:ch 2|2 ch), \1\s*\) in(?:to)? (?:the )?(?:each |next )?(?:corner(?: ch[- ]?2)?|ch[- ]?2)(?:[ -]?sp(?:ace)?)?/gi, '$1-corner')
     .replace(/\b(sc|dc) (?:in )?(?:the )?(blo|flo)\b(?: of)?/gi, (m, s, l) => l[0] + 'l' + s + (/of$/i.test(m) ? ' in' : '')).replace(/\b(blo|flo) (sc|dc)\b/gi, (m, l, s) => l[0] + 'l' + s)
     .replace(/(^|,\s*)\*\s*([^*]+?)[,;.]?\s*\*\s*(?:rep(?:eat)?\.?\s*)?(?:(?:x\s*)?(\d+)(?:\s*(?:times|x))?|around|across)/gi, (m, p, g, n) => (/\brep/i.test(g) ? m : `${p}[${g}] ${n ? 'x' + n : '*'}`))
     .replace(/([\])])\s*(\d+)\s*x(?=\s*(?:,|$))/gi, '$1 x$2').replace(/([\])])(\d+)(?=\s*(?:,|$))/g, '$1 x$2').replace(/\b(sc|hdc|dc|tr|htr|ch)(\d+)\b/gi, '$1 $2');
@@ -30,8 +31,9 @@ export function plainRow(text) {
 }
 // The stitch count written at the end of a published row, if there is one
 export const statedCount = text => { const m = /[([{]\s*[-–=]?\s*(\d+)\s*(?:total\s*)?(?:sts?|stitches|sc|dc|hdc|tr)?\s*(?:total)?\s*[)\]}]\s*\.?\s*$/i.exec(String(text)); return m ? +m[1] : null; };
-export function parseSeq(text, lookup) {
-  text = plainRow(text); let i = 0;
+// `raw` reads saved designs, which are always in our own shorthand
+export function parseSeq(text, lookup, raw = false) {
+  text = raw ? String(text) : plainRow(text); let i = 0;
   const fail = m => { throw new Error(m); };
   const ws = () => { while (/[\s,;]/.test(text[i] || '')) i++; };
   const sp = () => { while (/\s/.test(text[i] || '')) i++; };
@@ -90,6 +92,6 @@ export function lookupFor(stitches, terms) {
   // the names other patterns use for the same thing
   const base = terms === 'UK' ? { sc: 'dc', hdc: 'htr', dc: 'tr' } : { sc: 'sc', hdc: 'hdc', dc: 'dc' };
   for (const [b, x, n] of [['sc', 'dec', '2tog'], ['hdc', 'hdcdec', '2tog'], ['dc', 'dcdec', '2tog'], ['dc', 'cl', '3tog'], ['sc', 'inc', '-2in1'], ['sc', 'inc3', '-3in1'], ['hdc', 'hdcinc', '-2in1'], ['dc', 'dcinc', '-2in1'], ['dc', 'dcinc3', '-3in1'], ['dc', 'shell', '-5in1']]) if (!m.has(base[b] + n)) m.set(base[b] + n, x);
-  for (const [a, x] of [['invdec', 'dec'], ['skip', 'sk'], ['chain', 'ch'], ['ss', 'slst'], ['slst', 'slst'], ['bobble', 'bob']]) if (!m.has(a)) m.set(a, x);
+  for (const [a, x] of [['dcdec', 'dcdec'], ['hdcdec', 'hdcdec'], ['trdec', 'dcdec'], ['htrdec', 'hdcdec'], ['skip', 'sk'], ['chain', 'ch'], ['ss', 'slst'], ['slst', 'slst'], ['bobble', 'bob']]) if (!m.has(a)) m.set(a, x);
   return k => m.get(k.toLowerCase());
 }

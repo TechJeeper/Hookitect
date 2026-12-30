@@ -43,9 +43,10 @@ export function dialog(title, body, foot, { w = 860, onclose } = {}) {
 // Fingers tap, mice click
 export const tap = s => (matchMedia('(pointer:coarse)').matches ? s.replace(/\bClick\b/g, 'Tap').replace(/\bclick\b/g, 'tap') : s);
 let tt; export function toast(msg) { const t = $('#toast'); t.textContent = tap(msg); t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), 2800); (document.querySelector('dialog[open]') || $('.stage')).append(t); }
-export function stepper(label, value, lo, hi, set) {
-  const inp = h('input', { type: 'number', min: lo, max: hi, value, 'aria-label': label, onchange: () => go(+inp.value) });
-  const go = v => { const n = Math.min(hi, Math.max(lo, Math.round(v) || lo)); inp.value = n; set(n); if (v > hi) toast(`${hi} is the most here.`); else if (v < lo) toast(`${lo} is the least here.`); };
+// `grain` is the smallest part of a whole that can be typed: 0.5 allows halves
+export function stepper(label, value, lo, hi, set, grain = 1) {
+  const inp = h('input', { type: 'number', min: lo, max: hi, step: grain === 1 ? 1 : 'any', value, 'aria-label': label, onchange: () => go(+inp.value) });
+  const go = v => { const n = Math.min(hi, Math.max(lo, Math.round(v / grain) * grain || lo)); inp.value = n; set(n); if (v > hi) toast(`${hi} is the most here.`); else if (v < lo) toast(`${lo} is the least here.`); };
   return h('div', { class: 'step' }, h('button', { 'aria-label': `Less: ${label}`, onclick: () => go(+inp.value - 1) }, '−'), inp, h('button', { 'aria-label': `More: ${label}`, onclick: () => go(+inp.value + 1) }, '+'));
 }
 export function download(name, data, type) { const u = URL.createObjectURL(data instanceof Blob ? data : new Blob([data], { type })); h('a', { href: u, download: name }).click(); setTimeout(() => URL.revokeObjectURL(u), 5000); }

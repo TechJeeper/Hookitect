@@ -1,6 +1,6 @@
 // Written pattern generator: one structured document, rendered as text, Markdown or HTML.
 import { stitchMap, abbrOf as shortOf, nameOf, howOf, YARNS, BASES } from './stitches.js';
-import { compilePart, layoutPart, unitSize, tally, turnCh, borderOf, isClosed as pulledShut } from './engine.js';
+import { compilePart, layoutPart, unitSize, tally, turnCh, borderOf, pullOf, isClosed as pulledShut } from './engine.js';
 
 const inch = cm => cm / 2.54;
 const f1 = n => (Math.round(n * 10) / 10).toString();
@@ -65,7 +65,7 @@ export function buildPattern(design, analysis) {
   const totalYarn = Object.values(A.yarn).reduce((a, b) => a + b, 0);
   doc.metres = totalYarn * 1.1;
   const isClosed = (p, c) => p.mode === 'round' && p.form === 'round' && pulledShut(c);
-  const sizes = design.parts.map((p, i) => { const s = layoutPart(comps[i], p, g).size; return s.flat ? `${dim(s.w)} wide, ${dim(s.h)} tall` : s.h < s.d * 0.12 ? `${dim(s.d)} across` : `${dim(s.d)} across, ${dim(s.h)} tall${design.parts.length === 1 && p.mode === 'round' && !isClosed(p, comps[i]) && s.h > s.d * 0.3 ? `, ${dim((Math.max(...comps[i].rows.map(r => r.count)) * 10) / g.st)} around` : ''}`; });
+  const sizes = design.parts.map((p, i) => { const s = layoutPart(comps[i], p, g).size; return s.flat ? `${dim(s.w)} wide, ${dim(s.h)} tall` : s.h < s.d * 0.12 ? `${dim(s.d)} across` : `${dim(s.d)} across, ${dim(s.h)} tall${design.parts.length === 1 && p.mode === 'round' && !isClosed(p, comps[i]) && s.h > s.d * 0.3 ? `, ${dim((Math.max(...comps[i].rows.map(r => r.count * pullOf(r))) * 10) / g.st)} around` : ''}`; });
   doc.sizes = sizes;
   // hats, tubes and other single open pieces keep their shape without stuffing
   const stuffs = design.parts.map((p, i) => p.mode === 'round' && p.form === 'round' && p.stuff > 0.25 && comps[i].rows.length > 4 && (isClosed(p, comps[i]) || design.parts.length > 1));

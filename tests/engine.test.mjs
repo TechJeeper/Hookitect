@@ -5,7 +5,7 @@ import { STITCHES, stitchMap, deriveCustom } from '../js/stitches.js';
 import { parseSeq, statedCount, formatSeq, lookupFor } from '../js/notation.js';
 import { compilePart, layoutPart, shapeRow, squareRow, resolveSeq, mainStitch, tally, borderOf } from '../js/engine.js';
 import { backupFile, backupCode, readBackup, isBackup, sanitize, encode, decode, pack, unpack, newPart, pngWithText, codeFromPng } from '../js/codec.js';
-import { isBlank, TEMPLATES, SHAPES, ballRows } from '../js/templates.js';
+import { isBlank, TEMPLATES, SHAPES, ballRows, sizedShape, measure } from '../js/templates.js';
 import { buildPattern, toText, toHtml, analyse } from '../js/pattern.js';
 import { chartSvg } from '../js/chart.js';
 import { colorName, autoNamed } from '../js/colors.js';
@@ -223,4 +223,24 @@ test('big blankets are written out in full', () => {
 test('charts number their rounds evenly', () => {
   const d = TEMPLATES.find(x => x.id === 'toadstool').make(), n = [...chartSvg(compilePart(d.parts[0], sm), d.parts[0], d.colors).matchAll(/<text[^>]*>(\d+)</g)].map(m => +m[1]);
   assert.ok(n.includes(1) && n.includes(17)); const steps = n.slice(1).map((x, i) => x - n[i]).slice(1, -1); assert.ok(new Set(steps).size <= 1, n.join());
+});
+test('border rounds start at the last corner, close, and put 3 stitches in each corner', () => {
+  for (const x of [8, 9]) { // the last row ends on the left or the right
+    const d = flat(12, [['sc *', x]], { border: { n: 2, c: 0 } }), c = compilePart(d.parts[0], sm), l = layoutPart(c, d.parts[0], d.gauge), B = l.legs.filter(q => q.row > x), b = borderOf(c, d.parts[0], d.gauge);
+    assert.equal(B.length, b.rounds[0] + b.rounds[1]); const top = Math.max(...B.map(q => q.b[1])), side = x % 2 ? -1 : 1, one = B.filter(q => q.row === x + 1);
+    assert.ok(Math.sign(one[1].b[0]) === side && one[1].b[1] > 0.9 * Math.max(...one.map(q => q.b[1])), 'second stitch is the corner'); assert.ok(one[4].b[1] > one.at(-1).b[1], 'goes along the top first'); assert.ok(top > 0);
+    const svg = chartSvg(c, d.parts[0], d.colors, { gauge: d.gauge }); assert.ok(svg.includes('>B1<') && svg.includes('>B2<') && !svg.includes('NaN'));
+  }
+});
+test('ribbing draws in, plain stitches do not', () => {
+  const across = s => { const d = flat(40, [['dc *'], [s, 6]]); return layoutPart(compilePart(d.parts[0], sm), d.parts[0], d.gauge); };
+  const top = l => { const m = Math.max(...l.legs.map(x => x.row)), v = l.legs.filter(x => x.row === m).map(x => x.b[0]); return Math.max(...v) - Math.min(...v); };
+  assert.ok(Math.abs(top(across('[fpdc, bpdc] *')) / top(across('dc *')) - 0.82) < 0.02); assert.ok(Math.abs(top(across('fpdc *')) / top(across('dc *')) - 1) < 0.01);
+  const hat = TEMPLATES.find(t => t.id === 'beanie').make(), l = layoutPart(compilePart(hat.parts[0], sm), hat.parts[0], hat.gauge), wide = i => Math.max(...l.legs.filter(x => x.row === i && x.base === (i > 13 ? 'bp' : 'dc')).map(x => Math.hypot(x.b[0], x.b[2]))), last = Math.max(...l.legs.map(x => x.row));
+  assert.ok(wide(last) < wide(12) * 0.93); assert.equal(l.shape.length, 0);
+});
+test('shapes come out close to the size asked for', () => {
+  for (const g of [G, { st: 32, rows: 36 }]) for (const [id, want, slack] of [['ball', [12], 0.6], ['tube', [5, 30], 0.6], ['cone', [10, 14], 0.8], ['disc', [15], 0.6], ['square', [20], 1.3], ['panel', [18, 60], 0.4]]) {
+    const p = sizedShape(id, want, g); assert.equal(compilePart(p, sm).issues.length, 0, id); measure(p, g).size.slice(0, want.length).forEach((v, k) => assert.ok(Math.abs(v - want[k]) <= slack, `${id} ${want} came out ${v}`));
+  }
 });

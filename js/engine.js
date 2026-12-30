@@ -94,6 +94,8 @@ export function tally(r) {
 }
 
 // ---------- shape ----------
+// Front and back post stitches side by side make ribbing, which draws the fabric in: 1 is no pull
+export const pullOf = R => { const n = b => R.legs.reduce((a, l) => a + (l.base === b), 0); return 1 - 0.18 * Math.min(1, (2 * Math.min(n('fp'), n('bp'))) / (R.count || 1)); };
 export const unitSize = g => ({ w: 10 / g.st, h: 10 / g.rows });
 const lerp = (a, b, t) => a + (b - a) * t;
 const TAU = Math.PI * 2;
@@ -101,8 +103,10 @@ const TAU = Math.PI * 2;
 function roundProfile(comp, part, { w, h }) {
   const square = part.form === 'square', n = comp.rows.length;
   const r = [part.start.type === 'ring' ? w * 0.22 : (comp.rows[0].count * w) / TAU], y = [0], target = [r[0]], len = [0], excess = [1];
+  const pull = comp.rows.map(pullOf);
   for (let i = 1; i < n; i++) {
-    const R = comp.rows[i], H = R.h * h, tr = Math.max(w * 0.2, (R.count * w) / TAU), p = r[i - 1];
+    const R = comp.rows[i], H = R.h * h, p = r[i - 1]; let tr = Math.max(w * 0.2, (R.count * w * pull[i]) / TAU);
+    if (i > 1 && R.count === comp.rows[i - 1].count && (pull[i] < 1 || pull[i - 1] < 1)) tr = Math.max(p - 0.6 * H, Math.min(p + 0.6 * H, tr)); // draws in over a few rounds, not all at once
     len.push(H);
     if (square) { r.push(p + H); y.push(0); target.push(r[i]); excess.push((R.count * w) / (8 * r[i])); continue; }
     const q = (tr - p) / H;
@@ -216,21 +220,34 @@ function layoutRound(comp, part, u) {
 }
 
 const soften = pts => { for (let r = 0; r < 3; r++) pts = pts.map((p, i) => (i && i < pts.length - 1 ? p.map((v, k) => (pts[i - 1][k] + v * 2 + pts[i + 1][k]) / 4) : p)); return pts; };
-// Rounds of single crochet round an outline of four edges [points, stitches], following its real shape. Corners get 2 more each round.
-export function borderStitches(edges, rounds, h) {
+// Rounds of single crochet round an outline of four edges [points, stitches]: bottom, right, top, left. They follow its real shape, with 3 in each corner.
+// They come in the order they are worked: from the corner where the last row ended, along the top first. `cw` is the way round, `gap` leaves room
+// for that many stitches where a round starts, and `fan` (0 to 1) draws the feet of the 3 corner stitches together. Also returns the middle of each gap.
+export function borderStitches(edges, rounds, h, { cw = false, gap = 0, fan = 0.5 } = {}) {
   const poly = [], from = []; for (const [pts] of edges) { from.push(poly.length); for (const p of pts.slice(0, -1)) { const q = poly.at(-1); if (!q || poly.length === from.at(-1) || Math.hypot(p[0] - q[0], p[1] - q[1]) > 1e-4) poly.push(p); } }
   const N = poly.length, area = poly.reduce((s, p, i) => { const q = poly[(i + 1) % N]; return s + p[0] * q[1] - q[0] * p[1]; }, 0), sg = area > 0 ? 1 : -1;
   const nor = (p, q) => { const x = q[0] - p[0], y = q[1] - p[1], l = Math.hypot(x, y) || 1; return [(y / l) * sg, (-x / l) * sg]; };
   const out = poly.map((p, i) => { const a = nor(poly[(i + N - 1) % N], p), b = nor(p, poly[(i + 1) % N]), d = Math.max(0.5, 1 + a[0] * b[0] + a[1] * b[1]); return [(a[0] + b[0]) / d, (a[1] + b[1]) / d]; });
   const line = (e, d) => { const pts = [], to = e + 1 < from.length ? from[e + 1] : N; for (let i = from[e]; i <= to; i++) { const k = i % N; pts.push([poly[k][0] + out[k][0] * d, poly[k][1] + out[k][1] * d]); } const at = [0]; for (let i = 1; i < pts.length; i++) at.push(at[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])); return { pts, at, len: at.at(-1) || 1e-6 }; };
   const spot = (L, f) => { const s = f * L.len; let i = 1; while (i < L.at.length - 1 && L.at[i] < s) i++; const g = (s - L.at[i - 1]) / ((L.at[i] - L.at[i - 1]) || 1); return [0, 1].map(x => lerp(L.pts[i - 1][x], L.pts[i][x], g)); };
-  const res = []; for (let k = 0; k < rounds; k++) edges.forEach(([, n], e) => { const A = line(e, k * h), B = line(e, (k + 1) * h), q = n + 2 * (k + 1); for (let j = 0; j < q; j++) { const f = (j + 0.5) / q; res.push({ k, a: spot(A, f), b: spot(B, f), w: B.len / q }); } });
-  return res;
+  const res = [], starts = [], mix = (p, q, t) => p.map((v, i) => lerp(v, q[i], t));
+  for (let k = 0; k < rounds; k++) {
+    const list = []; let first = 0;
+    edges.forEach(([, n], e) => {
+      const A = line(e, k * h), B = line(e, (k + 1) * h), q = n + 2 * (k + 1), here = e === (cw ? 3 : 1), g = here ? gap : 0, f = j => (j + (here && j >= (cw ? 2 : q - 1) ? g : 0)) / (q + g);
+      if (here) { first = list.length + (cw ? 1 : q - 1); const m = ((cw ? 1.5 : q - 1.5) + g / 2) / (q + g); starts.push({ k, a: spot(A, m), b: spot(B, m) }); }
+      // the first stitch of an edge sits on its corner, with one of the three on either side
+      for (let j = 0; j < q; j++) list.push({ k, a: j === 1 ? mix(spot(A, f(j)), spot(A, 0), fan) : j === q - 1 ? mix(spot(A, f(j)), spot(A, 1), fan) : spot(A, f(j)), b: spot(B, f(j)), w: B.len / (q + g) });
+    });
+    const N = list.length; for (let j = 0; j < N; j++) res.push(list[(first + (cw ? -j : j) + N) % N]);
+  }
+  return Object.assign(res, { starts });
 }
 function layoutFlat(comp, part, u, border) {
-  const { w, h } = u, n = comp.rows.length, X = [], Y = [0], off = [];
+  const { w, h } = u, n = comp.rows.length, X = [], Y = [0], off = [], W = [w];
+  for (let i = 1; i < n; i++) { const R = comp.rows[i], c = R.count || 1, t = w * pullOf(R), s = (1.2 * R.h * h) / c; W.push(R.count === comp.rows[i - 1].count && i > 1 ? Math.max(W[i - 1] - s, Math.min(W[i - 1] + s, t)) : t); } // stitch width on each row: ribbing draws in
   // x of position p (in worked order) on row i; rows alternate direction because the work is turned
-  const xs = (i, p) => X[i].x0 + X[i].d * p * w;
+  const xs = (i, p) => X[i].x0 + X[i].d * p * W[i];
   const offAt = (i, p) => {
     const o = off[i], N = o.length; if (!N) return 0;
     const q = Math.min(N - 1, Math.max(0, p - 0.5)), k = Math.floor(q), f = q - k; return lerp(o[k], o[Math.min(N - 1, k + 1)], f);
@@ -239,12 +256,12 @@ function layoutFlat(comp, part, u, border) {
   for (let i = 1; i < n; i++) {
     const R = comp.rows[i], prev = comp.rows[i - 1], d = -X[i - 1].d;
     let s = 0, m = 0;
-    for (const L of R.legs) if (!L.own) { s += xs(i - 1, prev.count - L.a) - d * L.b * w; m++; }
-    X.push({ x0: m ? s / m : (-d * R.count * w) / 2, d });
+    for (const L of R.legs) if (!L.own) { s += xs(i - 1, prev.count - L.a) - d * L.b * W[i]; m++; }
+    X.push({ x0: m ? s / m : (-d * R.count * W[i]) / 2, d });
     Y.push(Y[i - 1] + R.h * h);
     // Leaning stitches tilt the row: this is what makes ripples ripple.
     const slope = Array(R.count).fill(0), cnt = Array(R.count).fill(0);
-    if (R.count === prev.count) for (const L of R.legs) if (!L.own) { // shaping that changes the count spreads out instead
+    if (R.count === prev.count && W[i] === W[i - 1]) for (const L of R.legs) if (!L.own) { // shaping that changes the count spreads out instead
       const j = Math.min(R.count - 1, Math.floor(L.b)), lean = (xs(i, L.b) - xs(i - 1, prev.count - L.a)) / (R.h * h);
       slope[j] += Math.max(-1, Math.min(1, lean)); cnt[j]++;
     }
@@ -266,7 +283,7 @@ function layoutFlat(comp, part, u, border) {
     for (const L of R.legs) {
       const b = at(i, L.b, L.t), p = i ? prev.count - L.a : 0;
       const a = L.own || !i ? at(i, L.b, 0) : at(i - 1, p, prev.tops[Math.max(0, Math.min(prev.count - 1, Math.floor(p)))] ?? 1);
-      legs.push({ base: L.base, c: L.c, row: i, a, b, n: nn, w: w * L.wide });
+      legs.push({ base: L.base, c: L.c, row: i, a, b, n: nn, w: W[i] * L.wide });
     }
   }
   const strips = [];
@@ -279,7 +296,7 @@ function layoutFlat(comp, part, u, border) {
   if (border) {
     const side = right => soften(Array.from({ length: n }, (_, i) => { const e = [0, comp.rows[i].count].map(p => at(i, p, 1)).sort((a, b) => a[0] - b[0]); return e[right ? 1 : 0]; }));
     const along = (i, N) => Array.from({ length: 41 }, (_, k) => at(i, (k / 40) * N, 1)).sort((a, b) => a[0] - b[0]);
-    for (const s of borderStitches([[along(0, border.base), border.base], [side(true), border.side], [along(n - 1, border.top).reverse(), border.top], [side(false).reverse(), border.side]], border.rounds.length, h)) legs.push({ base: 'sc', c: border.c, row: n + s.k, a: [...s.a, 0], b: [...s.b, 0], n: nn, w: s.w });
+    for (const s of borderStitches([[along(0, border.base), border.base], [side(true), border.side], [along(n - 1, border.top).reverse(), border.top], [side(false).reverse(), border.side]], border.rounds.length, h, { cw: n % 2 === 0 })) legs.push({ base: 'sc', c: border.c, row: n + s.k, a: [...s.a, 0], b: [...s.b, 0], n: nn, w: s.w });
     size.w += 2 * border.rounds.length * h; size.h += 2 * border.rounds.length * h;
   }
   return { legs, strips, size, shape: [] };

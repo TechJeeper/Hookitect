@@ -28,6 +28,7 @@ Tests need Node 22 or later and nothing else:
 - **Patterns** come in US or UK terms with materials, yarn estimate, size, how to make every stitch, and assembly. Copy, print, or download as a web page or Markdown.
 - **Charts** show the same design in stitch symbols, with starting chains, joins and a key to the symbols. Zoom in, play them stitch by stitch, or save them as SVG.
 - **Borders** of single crochet follow the shape of any flat piece, slanted sides included, with the corners worked out for you.
+- **Shapes** such as balls, tubes and cones can be added at a size you choose in centimeters.
 - **Swatches** of any size, in centimeters or inches, set your gauge, and can be kept for new designs.
 - **Sharing** works by link, by code, or by a picture with the design stored inside it.
 

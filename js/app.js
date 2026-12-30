@@ -2,8 +2,8 @@ import { STITCHES, stitchMap, abbrOf, nameOf, howOf, YARNS, METHODS, LOOKS, deri
 import { parseSeq, statedCount, formatSeq, lookupFor } from './notation.js';
 import { compilePart, layoutPart, shapeRow, squareRow, mainStitch, MAX_LEGS, unitSize, tally, borderOf } from './engine.js';
 import { encode, decode, backupFile, backupCode, readBackup, isBackup, newPart, pngWithText, codeFromPng, sanitize, unpack } from './codec.js';
-import { TEMPLATES, SHAPES, isBlank } from './templates.js';
-import { analyse, buildPattern, toText, toHtml, jsonLd } from './pattern.js';
+import { TEMPLATES, SHAPES, SIZED, sizedShape, measure, isBlank } from './templates.js';
+import { analyse, buildPattern, toText, toHtml, jsonLd, dim } from './pattern.js';
 import { Stage } from './view3d.js';
 import { iconPath, chartSvg, legPath } from './chart.js';
 import { initDnd } from './dnd.js';
@@ -84,8 +84,8 @@ function renderPalette() {
     P().mode === 'flat' && [h('h3', {}, 'Edging'), h('div', { class: 'grid wide' }, h('button', { class: 'block', onclick: addBorder }, svg('M4 4h16v16H4zM8 8h8v8H8z'), h('span', {}, h('b', {}, 'Border'), h('small', {}, 'Single crochet all the way round'.replace('Single', T === 'UK' ? 'Double' : 'Single')))))],
     h('h3', {}, 'Row counts'), hint('Drop on a row to work it that many times.'),
     h('div', { class: 'times' }, [1, 2, 3, 4, 5, 6, 8, 10, 12, 20].map(n => h('button', { class: 'block', drag: { kind: 'times', n }, onclick: () => setTimes(ui.row, n), 'aria-label': `Work selected row ${n} times` }, `× ${n}`))));
-  if (ui.tab === 'Shapes') out.push(hint('Drop a ready-made shape onto the workspace, then change anything you like.'),
-    h('div', { class: 'grid wide' }, SHAPES.map(s => block({ kind: 'shape', id: s.id }, svg({ ball: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16', tube: 'M8 20V7a4 4 0 0 1 8 0v13z', cone: 'M12 3l7 17H5z', disc: 'M12 7c5 0 9 2 9 5s-4 5-9 5-9-2-9-5 4-5 9-5', square: 'M4 4h16v16H4zM9 9h6v6H9z', panel: 'M4 6h16v12H4zM4 10h16M4 14h16' }[s.id]), s.name, s.tip, () => addShape(s.id)))));
+  if (ui.tab === 'Shapes') out.push(hint('Drop a ready-made shape onto the workspace, then change anything you like. The button on each one sets its size first.'),
+    h('div', { class: 'grid wide' }, SHAPES.map(s => h('div', { class: 'edit' }, block({ kind: 'shape', id: s.id }, svg({ ball: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16', tube: 'M8 20V7a4 4 0 0 1 8 0v13z', cone: 'M12 3l7 17H5z', disc: 'M12 7c5 0 9 2 9 5s-4 5-9 5-9-2-9-5 4-5 9-5', square: 'M4 4h16v16H4zM9 9h6v6H9z', panel: 'M4 6h16v12H4zM4 10h16M4 14h16' }[s.id]), s.name, sizeText(s.id) || s.tip, () => addShape(s.id)), ibtn('gear', `Size of ${s.name.toLowerCase()}`, e => sizePop(e.currentTarget, s), 'mini')))));
   if (ui.tab === 'Gauge') {
     const g = d.gauge, std = YARNS[g.yarn], own = g.st !== std.st || g.rows !== std.rows || g.hook !== std.hook, tall = { sc: 1, hdc: 1.5, dc: 2 }[g.in || 'sc'], lit = on => ({ 'aria-pressed': String(on), css: on ? { outline: '2.5px solid var(--hot)', 'outline-offset': '-2px' } : {} });
     out.push(hint('How thick your yarn is. Thicker yarn makes everything bigger. Click one, or enter your own swatch (a small test square) below.'), h('div', { class: 'grid wide' }, YARNS.map(y => h('button', { class: 'block', drag: { kind: 'gauge', id: y.id }, onclick: () => setGauge(y.id), ...lit(!own && g.yarn === y.id) }, svg(`M4 12c5 ${-2 - y.id} 11 ${2 + y.id} 16 0`), h('span', {}, h('b', {}, `${y.id} ${y.name}`), h('small', {}, `${y.st} sts in 10 cm, ${y.hook} mm hook`))))),
@@ -155,8 +155,18 @@ function addStitch(s, i = ui.row, at = null, g = null, extra = {}) {
   if (lost > 0) toast(`This ${roundWord()} was already full, so ${what} came out to make room. Undo puts it back.`);
 }
 function addGroup(i, at = null) { if (!P().rows[i]?.seq) return toast('Add a stitch first, then put a repeat around it.'); commit(d => { const r = row(d, i); if (at == null && r.seq.length && !r.seq.some(t => t.g)) r.seq = [{ g: r.seq.map(t => ({ ...t, n: t.n || 1 })), n: 0 }]; else r.seq.splice(at ?? r.seq.length, 0, { g: [{ s: mainStitch(r), n: 1 }], n: r.seq.some(t => t.n === 0) ? 2 : 0 }); }); }
+// The size chosen for a shape is used however it is added, until it is changed
+const sizes = {}, shapeNow = id => (sizes[id] ? sizedShape(id, sizes[id], D().gauge) : SHAPES.find(x => x.id === id).make());
+const sizeText = id => sizes[id] && sizes[id].map((v, k) => `${v} cm ${SIZED[id].ask[k]}`).join(', ');
+function sizePop(a, s) {
+  const S = SIZED[s.id], out = h('p', { class: 'hint', 'aria-live': 'polite' }), from = measure(shapeNow(s.id), D().gauge).size, now = sizes[s.id] || S.ask.map((_, k) => Math.max(1, Math.round(from[k] * 2) / 2));
+  const show = () => { const m = measure(shapeNow(s.id), D().gauge), flat = s.id === 'panel'; out.textContent = `Comes out ${S.ask.map((w, k) => `${dim(m.size[k])} ${w}`).join(', ')}. ${flat ? `${m.most} stitches, ${m.rounds} rows` : `${m.most} stitches at the widest, ${m.rounds} rounds`}, at this gauge.`; };
+  const el = pop(a, `${s.name} size`, S.ask.map((w, k) => h('div', { class: 'line' }, h('span', {}, `${w[0].toUpperCase()}${w.slice(1)}, cm`), stepper(`${s.name}: cm ${w}`, now[k], 1, k || s.id === 'panel' ? 200 : 60, v => { now[k] = v; sizes[s.id] = [...now]; show(); renderPalette(); }, 0.5))), out,
+    h('div', { class: 'line wrap' }, btn(`Add ${s.name.toLowerCase()}`, () => { closePop(); addShape(s.id); }, 'primary'), btn('Usual size', () => { delete sizes[s.id]; closePop(); renderPalette(); })));
+  show(); el.classList.add('sheet');
+}
 function addShape(id) {
-  const s = SHAPES.find(x => x.id === id), p = s.make(), names = D().parts.map(x => x.name); let n = p.name, k = 2; while (names.includes(n)) n = `${p.name} ${k++}`; p.name = n;
+  const s = SHAPES.find(x => x.id === id), p = shapeNow(id), names = D().parts.map(x => x.name); let n = p.name, k = 2; while (names.includes(n)) n = `${p.name} ${k++}`; p.name = n;
   const l = layoutPart(compilePart(p, sm), p, D().gauge), box = stage?.box, w = (l.size.d ?? l.size.w) / 2;
   const fresh = isBlank(D()); if (box && !box.isEmpty()) p.pos = [box.max.x + w + 1.5, Math.max(0, box.min.y), 0];
   if (D().parts.length >= 16) return toast('A design can have up to 16 parts.');
@@ -179,7 +189,7 @@ const issueText = iss => iss.text;
 // ---------- parts ----------
 function renderParts() {
   const d = D(); const was = $('#parts .names')?.scrollLeft || 0; $('#parts').replaceChildren(h('div', { class: 'names' }, d.parts.map((p, i) => h('button', { 'aria-pressed': String(i === ui.part), onclick: () => { select(i, Math.min(ui.row, p.rows.length - 1)); ui.fresh = true; } }, p.name + (p.pair ? ' ×2' : '')))),
-    ibtn('gear', `${P().name} settings`, e => partPop(e.currentTarget), 'mini'), ibtn('plus', 'Add a part', e => pop(e.currentTarget, 'Add a part', btn('Empty: build it yourself', () => { closePop(); addEmpty(); }), SHAPES.map(s => btn(`${s.name}: ${s.tip.toLowerCase()}`, () => { closePop(); addShape(s.id); }))), 'mini'));
+    ibtn('gear', `${P().name} settings`, e => partPop(e.currentTarget), 'mini'), ibtn('plus', 'Add a part', e => pop(e.currentTarget, 'Add a part', btn('Empty: build it yourself', () => { closePop(); addEmpty(); }), SHAPES.map(s => btn(`${s.name}: ${sizeText(s.id) || s.tip.toLowerCase()}`, () => { closePop(); addShape(s.id); }))), 'mini'));
   const box = $('#parts .names'), on = box.querySelector('[aria-pressed=true]'); box.scrollLeft = was; if (on && (on.offsetLeft < box.scrollLeft || on.offsetLeft + on.offsetWidth > box.scrollLeft + box.clientWidth)) box.scrollLeft = on.offsetLeft - 20;
 }
 const LEAST = { ring: 2, tube: 3, chain: 1 }, before = new Map(); // what a part had before it was worked another way
@@ -289,7 +299,7 @@ function renderChart() {
   const legs = legsOf(), at = ui.step == null ? null : legs[Math.min(ui.step, legs.length - 1)], upto = at && { row: at.row, leg: ui.step - legs.findIndex(x => x.row === at.row) };
   const doc = new DOMParser().parseFromString(chartMarkup(at ? [] : rowsOf(ui.row), upto), 'image/svg+xml'), pic = document.importNode(doc.documentElement, true), box = $('#chart'), T = D().terms;
   // a key to every symbol in this part
-  const used = [...new Set(comps[ui.part].rows.flatMap(r => r.legs.map(l => l.base)))].map(b => [b, [...sm.values()].find(s => !s.custom && (s.deco === b || (s.out.length === 1 && s.out[0] === b && s.use <= 1)))]).filter(x => x[1]);
+  const used = [...new Set([...comps[ui.part].rows.flatMap(r => r.legs.map(l => l.base)), ...(P().border ? ['sc', 'ch', 'slst'] : P().mode === 'round' && P().join === 'join' ? ['ch', 'slst'] : [])])].map(b => [b, [...sm.values()].find(s => !s.custom && (s.deco === b || (s.out.length === 1 && s.out[0] === b && s.use <= 1)))]).filter(x => x[1]);
   box.replaceChildren(pic, h('div', { class: 'key' }, used.map(([b, s]) => h('span', {}, svg(legPath(b, 14, 25, 14, 6, 15), 28), nameOf(s, T)))));
   if (ui.zoom !== 1) { const r = pic.getBoundingClientRect(), v = pic.viewBox.baseVal; pic.style.cssText = `flex:none;height:auto;max-width:none;width:${Math.round(Math.min(r.width, (r.height * v.width) / v.height) * ui.zoom)}px`; }
 }

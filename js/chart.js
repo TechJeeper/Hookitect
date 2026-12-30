@@ -61,9 +61,17 @@ export function chartSvg(comp, part, colors, { hi = [], gauge = { st: 16, rows: 
     const bd = borderOf(comp, part, gauge), side = 24 + digits + 8;
     if (bd) { // follows the outline of the piece, a little way off so the row numbers still have room
       const w = i => rows[i].count * U / 2 + side, mid = i => (i ? (i === last ? -y - 10 : -Y[i]) : 24), edge = s => rows.map((_, i) => [s * w(i), mid(i)]);
-      const st = borderStitches([[[[-w(0), 24], [w(0), 24]], bd.base], [edge(1), bd.side], [[[w(last), -y - 10], [-w(last), -y - 10]], bd.top], [edge(-1).reverse(), bd.side]], bd.rounds.length, U), nth = {};
+      const st = borderStitches([[[[-w(0), 24], [w(0), 24]], bd.base], [edge(1), bd.side], [[[w(last), -y - 10], [-w(last), -y - 10]], bd.top], [edge(-1).reverse(), bd.side]], bd.rounds.length, U, { cw: last % 2 === 1, gap: 2.4, fan: 1 }), nth = {}, small = U * 0.7;
       for (const s of st) { const k = nth[s.k] = (nth[s.k] ?? -1) + 1; dim = later(rows.length + s.k, k); push(bd.c, legPath('sc', ...s.a, ...s.b, Math.min(U, s.w * 1.3)), rows.length + s.k); }
-      const xs = st.flatMap(s => [s.b[0]]), ys = st.flatMap(s => [s.b[1]]), x0 = Math.min(...xs) - 8, y0 = Math.min(...ys) - 8; return wrap(x0, y0, Math.max(...xs) + 8 - x0, Math.max(...ys) + 8 - y0, font);
+      // each round starts with a chain and closes with a slip stitch, and has its number beside them
+      for (const { k, a, b } of st.starts) {
+        const row = rows.length + k, s1 = st.find(s => s.k === k), dx = s1.b[0] - b[0], dy = s1.b[1] - b[1], l = Math.hypot(dx, dy) || 1, ux = dx / l, uy = dy / l, m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+        const vx = (b[0] - a[0]) / U, vy = (b[1] - a[1]) / U, at = (t, up) => [m[0] + ux * t + vx * up, m[1] + uy * t + vy * up];
+        dim = later(row, 0); push(bd.c, legPath('ch', ...at(U * 0.7 - 0.5 * U * 0.8, -1), ...at(U * 0.7 + 0.5 * U * 0.8, -1), U * 0.8), row);
+        dim = later(row, bd.rounds[k] - 1); push(bd.c, legPath('slst', ...at(U * 0.2, 5), ...at(U * 1.2, 5), U), row);
+        const [tx, ty] = at(-U * 0.55, 0); labels += `<text x="${f(tx)}" y="${f(ty + small * 0.35)}" text-anchor="middle" font-size="${f(small)}">B${k + 1}</text>`;
+      }
+      dim = false; const xs = st.flatMap(s => [s.b[0]]), ys = st.flatMap(s => [s.b[1]]), x0 = Math.min(...xs) - 8, y0 = Math.min(...ys) - 8; return wrap(x0, y0, Math.max(...xs) + 8 - x0, Math.max(...ys) + 8 - y0, font);
     }
     return wrap(-W / 2 - side, -y - 16, W + side * 2, y + 44, font);
   }

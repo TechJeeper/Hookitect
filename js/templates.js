@@ -1,5 +1,7 @@
 // Starter designs and drag-in shapes, written in the same shorthand users can type.
 import { newPart, sanitize, unpackRow, DEFAULT_COLORS } from './codec.js';
+import { stitchMap } from './stitches.js';
+import { compilePart, layoutPart, unitSize } from './engine.js';
 
 const rows = list => list.map(r => unpackRow(r));
 const seg = (k, op) => (k ? `[${k} sc, ${op}] *` : `${op} *`);
@@ -41,6 +43,30 @@ const col = (...a) => a.map(([name, hex]) => ({ name, hex }));
 export const scratch = () => sanitize({ colors: DEFAULT_COLORS, gauge: { yarn: 4, st: 14, rows: 16, hook: 5 }, parts: [newPart({ name: 'Part 1', stuff: 0.5 })] });
 export const isBlank = d => d.parts.length === 1 && !d.parts[0].rows.length && d.parts[0].start.type === 'ring';
 
+
+// Shapes made to a size in centimeters. n sets how wide a shape is (rounds of shaping, or stitches across), m how long.
+const cone = (n, m) => { const out = ['sc *']; let k = 0; for (let i = 1; i < m; i++) { const want = Math.floor(((i + 1) * n) / m + 1e-9); if (want > k) { out.push(seg(k++, 'inc')); } else out.push('sc *'); } return newPart({ name: 'Cone', stuff: 0.3, flip: true, rows: rows(out) }); };
+export const SIZED = {
+  ball: { ask: ['across'], max: [40], n: (a, u) => (Math.PI * a) / (6 * u.w), make: n => ball('Ball', Math.max(2, n), Math.max(1, n)) },
+  tube: { ask: ['across', 'long'], max: [40, 200], n: (a, u) => (Math.PI * a) / (6 * u.w), m: (b, u) => b / u.h, make: (n, m) => tube('Tube', n, m) },
+  cone: { ask: ['across', 'tall'], max: [40, 120], n: (a, u) => (Math.PI * a) / (6 * u.w) - 1, m: (b, u, a) => Math.hypot(b, a / 2) / u.h, make: (n, m) => cone(n, Math.max(m, n + 1)) },
+  disc: { ask: ['across'], max: [50], n: (a, u) => (Math.PI * a) / (6 * u.w), make: n => newPart({ name: 'Circle', rows: rows(['sc *', ...Array.from({ length: n - 1 }, (_, k) => seg(k, 'inc'))]) }) },
+  square: { ask: ['across'], max: [30], n: (a, u) => a / (4 * u.h), make: n => square(n) },
+  panel: { ask: ['wide', 'long'], exact: true, max: [400, 800], n: (a, u) => a / u.w, m: (b, u) => b / u.h, make: (n, m) => newPart({ name: 'Panel', mode: 'flat', start: { type: 'chain', n }, rows: rows(Array.from({ length: Math.ceil(m / 200) }, (_, k) => ['sc *', 0, Math.min(200, m - k * 200)])) }) },
+};
+const PLAIN = stitchMap({ custom: [] });
+export function measure(part, gauge) { const c = compilePart(part, PLAIN, 4e5), s = layoutPart(c, part, gauge).size; return { size: [s.d ?? s.w, s.h], most: Math.max(...c.rows.map(r => r.count)), rounds: c.rows.length - 1 }; }
+// Crochet comes in whole stitches, so this finds the nearest size there is
+export function sizedShape(id, want, gauge) {
+  const S = SIZED[id], u = unitSize(gauge), clamp = (v, hi) => Math.max(1, Math.min(hi, Math.round(v))), near = (guess, hi, make, k) => {
+    let v = clamp(guess, hi), best = [Infinity, v]; if (S.exact) return v;
+    const seen = new Set(), look = x => { x = clamp(x, hi); if (seen.has(x)) return null; seen.add(x); const got = measure(make(x), gauge).size[k], e = Math.abs(got - want[k]); if (e < best[0] - 1e-6) best = [e, x]; return got; };
+    for (let t = 0; t < 4; t++) { const got = look(v); if (!got) break; v = (v * want[k]) / got; } // stuffing changes the size, so correct the guess
+    look(best[1] - 1); look(best[1] + 1); return best[1];
+  };
+  const m0 = S.m ? clamp(S.m(want[1], u, want[0]), S.max[1]) : 0, n = near(S.n(want[0], u), S.max[0], v => S.make(v, m0), 0);
+  return S.make(n, S.m ? near(m0, S.max[1], v => S.make(n, v), 1) : 0);
+}
 export const TEMPLATES = [
   { id: 'toadstool', name: 'Toadstool', kind: 'Toy, 2 parts', bg: '#ffc933', make: () => D({
     title: 'Little toadstool', about: 'A pocket-sized mushroom with bobble spots.', tags: ['amigurumi', 'mushroom'], bg: '#ffc933',

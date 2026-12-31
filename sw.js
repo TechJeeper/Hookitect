@@ -6,7 +6,7 @@ const VERSION = 'dev';
 const PREFIX = `hookitect:${new URL(self.registration.scope).pathname}:`, CACHE = PREFIX + VERSION;
 const FILES = [
   './', 'manifest.webmanifest', 'css/app.css',
-  'js/app.js', 'js/backdrop.js', 'js/chart.js', 'js/colors.js', 'js/codec.js', 'js/dnd.js', 'js/engine.js', 'js/notation.js', 'js/pattern.js', 'js/pwa.js', 'js/stitches.js', 'js/store.js', 'js/templates.js', 'js/ui.js', 'js/view3d.js',
+  'js/app.js', 'js/backdrop.js', 'js/chart.js', 'js/colors.js', 'js/codec.js', 'js/dnd.js', 'js/engine.js', 'js/import.js', 'js/notation.js', 'js/pattern.js', 'js/pdf.js', 'js/pwa.js', 'js/reader.js', 'js/stitches.js', 'js/store.js', 'js/templates.js', 'js/ui.js', 'js/view3d.js', 'js/web.js',
   'vendor/three.core.js', 'vendor/three.module.js', 'vendor/addons/OrbitControls.js', 'vendor/addons/TransformControls.js',
   'fonts/figtree-latin-wght-normal.woff2', 'fonts/gabarito-latin-wght-normal.woff2',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png',

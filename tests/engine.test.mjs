@@ -5,6 +5,8 @@ import { STITCHES, stitchMap, deriveCustom } from '../js/stitches.js';
 import { parseSeq, statedCount, formatSeq, lookupFor } from '../js/notation.js';
 import { compilePart, layoutPart, shapeRow, squareRow, resolveSeq, mainStitch, tally, borderOf } from '../js/engine.js';
 import { backupFile, backupCode, readBackup, isBackup, sanitize, encode, decode, pack, unpack, newPart, pngWithText, codeFromPng } from '../js/codec.js';
+import { readPattern, toDesign, looksWritten } from '../js/reader.js'; import { pdfText } from '../js/pdf.js';
+import { pageUrl, pageText, isBlocked } from '../js/web.js';
 import { isBlank, TEMPLATES, SHAPES, ballRows, sizedShape, measure } from '../js/templates.js';
 import { buildPattern, toText, toHtml, analyse } from '../js/pattern.js';
 import { chartSvg } from '../js/chart.js';
@@ -243,4 +245,89 @@ test('shapes come out close to the size asked for', () => {
   for (const g of [G, { st: 32, rows: 36 }]) for (const [id, want, slack] of [['ball', [12], 0.6], ['tube', [5, 30], 0.6], ['cone', [10, 14], 0.8], ['disc', [15], 0.6], ['square', [20], 1.3], ['panel', [18, 60], 0.4]]) {
     const p = sizedShape(id, want, g); assert.equal(compilePart(p, sm).issues.length, 0, id); measure(p, g).size.slice(0, want.length).forEach((v, k) => assert.ok(Math.abs(v - want[k]) <= slack, `${id} ${want} came out ${v}`));
   }
+});
+
+// ---------- importing written patterns (all of these texts were written for these tests) ----------
+const seqOf = (r, x) => formatSeq(x.seq, id => sm.get(id)?.abbr || r.custom.find(c => c.id === id)?.abbr || id);
+const rowsOf = (r, i = 0) => r.parts[i].rows.map(x => (x.loop ? `loop ${x.loop} x${x.x}` : `${seqOf(r, x)} = ${x.sts} x${x.x} ${x.status}`));
+test('a written pattern becomes parts and rows', () => {
+  const r = readPattern(`Little test bear
+Gauge: 20 sc and 22 rows = 4 inches
+Head
+Rnd 1: 6 sc in magic ring. (6)
+Rnd 2: 2 sc in each st around. (12)
+Rnd 3: *1 sc in next st, 2 sc in next st; repeat from * around. (18)
+Rnds 4-6: Sc in each st around. (18)
+Rnd 7: (sc in next st, sc2tog) 6 times. (12)
+Stuff firmly.
+Ear (make 2)
+Rnd 1: 5 sc in magic ring (5)
+Rnd 2: [inc] x5 (10)`);
+  assert.deepEqual(r.parts.map(p => [p.name, p.make]), [['Head', 1], ['Ear', 2]]); assert.deepEqual(r.counts, { ok: 7, check: 0, guess: 0 }); assert.equal(r.terms, 'US'); assert.ok(r.saidGauge);
+  assert.deepEqual(r.parts[0].start, { type: 'ring', n: 6 }); assert.deepEqual(rowsOf(r), ['sc * = 6 x1 ok', 'inc * = 12 x1 ok', '[sc, inc] * = 18 x1 ok', 'sc * = 18 x3 ok', '[sc, dec] x6 = 12 x1 ok']);
+  const { design } = toDesign(r); assert.deepEqual(sanitize(design), design); assert.equal(design.parts.length, 2); assert.equal(design.parts[1].pair, true); for (const p of design.parts) assert.deepEqual(compilePart(p, sm).issues, []);
+});
+test('rows that can’t be read are kept, flagged and explained', () => {
+  const r = readPattern('Hat\nRound 1: 6 sc in magic ring. (6)\nRound 2: 2 sc in each st around. (12)\nRound 3: Do the special wiggle twice. (12)\nRound 4: sc around (14)');
+  assert.deepEqual(r.parts[0].rows.map(x => x.status !== 'ok'), [false, false, true, true]); assert.ok(r.parts[0].rows.slice(2).every(x => x.why));
+  const d = toDesign(r).design; assert.match(d.parts[0].rows[2].note, /^Original: .*special wiggle/); assert.equal(readPattern('Dear diary, today I had 6 cups of tea.').parts.length, 0);
+});
+test('sizes, UK terms, chains and repeated rows are read', () => {
+  const text = 'Scarf\nSizes: Small (Medium, Large)\nCh 21 (25, 29).\nRow 1: Sc in 2nd ch from hook and in each ch across. 20 (24, 28) sc.\nRow 2: Ch 1, turn, sc in each st across. 20 (24, 28) sc.\nRows 3-10: Rep row 2.';
+  const a = readPattern(text), c = readPattern(text, { size: 2 }); assert.deepEqual(a.sizeNames, ['Small', 'Medium', 'Large']); assert.deepEqual([a.parts[0].start.n, c.parts[0].start.n, c.parts[0].mode], [20, 28, 'flat']); assert.equal(a.counts.check + a.counts.guess, 0);
+  assert.equal(toDesign(c).design.parts[0].rows.reduce((n, x) => n + x.x, 0), 10);
+  const uk = readPattern('Ball\nTension: 20 dc\n1. mr with 6 dc (6)\n2. *2 dc in next st* (12)\n3. *1 dc, 2 dc in next st* (18)\n4. *1 dc, dc 2 tog* (12)'); assert.equal(uk.terms, 'UK'); assert.deepEqual(rowsOf(uk), ['sc * = 6 x1 ok', 'inc * = 12 x1 ok', '[sc, inc] * = 18 x1 ok', '[sc, dec] * = 12 x1 ok']);
+  assert.ok(looksWritten(text)); assert.ok(!looksWritten('HOOK1.abcdef')); assert.ok(!looksWritten('Meet me at 5'));
+});
+const tinyPdf = (body, extra = '') => new TextEncoder().encode(`%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj\n4 0 obj<</Length ${body.length}>>stream\n${body}\nendstream endobj\n5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Root 1 0 R${extra}>>`);
+test('text comes out of a PDF in reading order, and unreadable files say why', async () => {
+  const say = ['Test ball', 'Round 1: 6 sc in magic ring. \\(6\\)', 'Round 2: 2 sc in each st around. \\(12\\)', 'Round 3: *1 sc, inc* repeat around. \\(18\\)'], body = say.map((t, i) => `BT /F1 12 Tf 1 0 0 1 60 ${700 - i * 16} Tm (${t}) Tj ET`).reverse().join('\n');
+  const { text } = await pdfText(tinyPdf(body)); const r = readPattern(text); assert.deepEqual(r.counts, { ok: 3, check: 0, guess: 0 }); assert.equal(r.parts[0].rows.at(-1).sts, 18);
+  await assert.rejects(pdfText(tinyPdf(body, '/Encrypt 9 0 R')), /locked/); await assert.rejects(pdfText(tinyPdf('0 0 10 10 re f')), /pictures/); await assert.rejects(pdfText(new TextEncoder().encode('hello there, not a pdf')));
+});
+
+test('import: a body that divides starts a new part instead of shrinking', () => {
+  const r = readPattern(['Test Pal', '', 'Body', 'Rnd 1: 6 sc in magic ring (6)', 'Rnd 2: inc x 6 (12)', 'Rnd 3: (sc, inc) x 6 (18)', 'Rnd 4: sc in all 7 st (7)', 'Rnd 5: 7 sc (7)', 'Rnd 6: 7 sc (7)'].join('\n'));
+  assert.equal(r.parts.length, 2);
+  assert.match(r.parts[1].name, /part 2/);
+  assert.equal(r.parts[1].start.n, 7);
+  assert.match(r.parts[1].rows[0].why, /goes from 18 to 7/);
+  assert.ok(r.parts.every(p => p.rows.every(q => q.sts > 0)));
+});
+
+test('import: a square with corners and counts for one side', () => {
+  const r = readPattern(['Tiny Square', '', 'Square', 'Ch 4, sl st to join in a ring.', 'Rnd 1: Ch1. *Sc, ch2.* Repeat *to* 3 more times. [4sc]', 'Rnd 2: Ch1. *Sc, ch2, sc into the ch2 corner sp. Sc in the next st.* Repeat *to* 3 more times. [3sc]', 'Rnd 3: Ch1. *Sc, ch2, sc into the ch2 corner sp. Sc in the next 3 sts.* Repeat *to* 3 more times. [5sc]'].join('\n'));
+  const rows = r.parts[0].rows;
+  assert.deepEqual(rows.slice(-2).map(q => [q.status, q.sts]), [['ok', 12], ['ok', 20]]);
+});
+
+test('import: chain spaces are found on the row before', () => {
+  const r = readPattern(`Granny
+Rnd 1: Ch 4, sl st to form ring. Ch 3, 2 dc in ring, ch 2, *3 dc in ring, ch 2; rep from * 2 more times. (12 dc)
+Rnd 2: Sl st to next ch-2 sp, ch 3, (2 dc, ch 2, 3 dc) in same sp, ch 1, *(3 dc, ch 2, 3 dc) in next ch-2 sp, ch 1; rep from * around. (24 dc)
+Rnd 3: Sl st to next ch-2 sp, ch 3, (2 dc, ch 2, 3 dc) in same sp, ch 1, 3 dc in next ch-1 sp, ch 1, *(3 dc, ch 2, 3 dc) in next ch-2 sp, ch 1, 3 dc in next ch-1 sp, ch 1; rep from * around. (36 dc)`);
+  assert.deepEqual(r.parts[0].rows.map(q => [q.status, q.sts]), [['ok', 12], ['ok', 24], ['ok', 36]]);
+});
+
+test('import: a repeated row is as sure as the row it repeats, and is counted once', () => {
+  const r = readPattern('Scarf\nCh 11\nRow 1: sc in 2nd ch from hook and in next 9 ch. 10 sc.\nRow 2: ch 1, wibble the wobble, turn.\nRow 3: ch 1, sc in each st across, turn. 10 sc.\nRows 4-7: Repeat rows 2-3.');
+  const rows = r.parts[0].rows, copies = rows.filter(q => q.copy); assert.equal(rows[0].sts, 10); assert.equal(rows[0].status, 'ok');
+  assert.ok(copies.length > 0 && copies.every(q => q.status !== 'ok'), JSON.stringify(rows.map(q => [q.label, q.status, q.copy])));
+  assert.equal(r.counts.ok + r.counts.check + r.counts.guess, rows.length - copies.length);
+});
+
+test('import: a file that starts midway says so', () => {
+  const r = readPattern('Mystery blanket, week 4\nRound 21: sc in each st around. (80 sc)\nRound 22: sc in each st around. (80 sc)\nRound 23: dc in each st around. (80 dc)');
+  assert.equal(r.parts.length, 0); assert.equal(r.from, 21);
+});
+
+test('import: web addresses and pages shown instead of the real one', () => {
+  assert.equal(pageUrl(' example.com/hat#rows '), 'https://example.com/hat'); assert.equal(pageUrl('http://a.example.org/?p=4'), 'http://a.example.org/?p=4');
+  for (const bad of ['', 'Round 1', 'hat.pdf', 'javascript:alert(1)', 'file:///c:/x', 'http://localhost:3000/', 'http://192.168.1.1/', 'https://me:secret@example.com/']) assert.equal(pageUrl(bad), null, bad);
+  assert.ok(isBlocked('Just a moment...', '')); assert.ok(isBlocked('', 'Verify you are human')); assert.ok(!isBlocked('Easy hat', 'Round 1: 6 sc in magic ring'));
+});
+
+test('import: page text keeps its lines and leaves menus out', () => {
+  const t = s => ({ nodeType: 3, nodeValue: s }), e = (tagName, ...c) => ({ nodeType: 1, tagName, id: '', childNodes: c });
+  assert.equal(pageText(e('BODY', e('NAV', t('Shop')), e('P', t('Round 1:  6 '), e('B', t('sc')), e('BR'), t('Round 2: inc')), e('SCRIPT', t('x()')), e('LI', t('Round 3')))), 'Round 1: 6 sc\nRound 2: inc\n\nRound 3');
 });

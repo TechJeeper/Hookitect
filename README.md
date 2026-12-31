@@ -26,6 +26,7 @@ Tests need Node 22 or later and nothing else:
 - **Studio** mode adds post stitches, shells, clusters and more, exact part positions, and typed shorthand.
 - **Custom stitches** are combined from other stitches, with a 3D preview and written instructions.
 - **Patterns** come in US or UK terms with materials, yarn estimate, size, how to make every stitch, and assembly. Copy, print, or download as a web page or Markdown.
+- **Import** turns written patterns, from a PDF, a web page or pasted text, into designs you can change. You see how every row was read first.
 - **Charts** show the same design in stitch symbols, with starting chains, joins and a key to the symbols. Zoom in, play them stitch by stitch, or save them as SVG.
 - **Borders** of single crochet follow the shape of any flat piece, slanted sides included, with the corners worked out for you.
 - **Shapes** such as balls, tubes and cones can be added at a size you choose in centimeters.
@@ -53,6 +54,22 @@ Press **Designs**, then **Start from scratch** for an empty workspace, or pick a
 - **Back up:** at the bottom of **Designs**, save every design as one file, or copy them as one backup code.
 - **Restore:** open the file or paste the backup code in the same place. Restoring only adds designs. It never replaces the ones you have.
 
+## Import a written pattern
+
+Press **Designs**, then **Import a written pattern**, and choose a PDF or text file or paste the rows. Dropping a file on the app works too. The file is read on your device and never uploaded.
+
+You can also give the address of a web page. If the site doesn't let browsers read it from elsewhere, the page is fetched through [Jina Reader](https://jina.ai/reader/), a free outside service. It sees the address you enter, so only use public pages. Some sites block that too. Copy and paste the rows from those.
+
+The next screen shows each row as written beside how it was read:
+
+- **Read:** understood, and the stitch count adds up.
+- **Check:** some of the wording wasn't understood, or the count doesn't match.
+- **Approximate:** replaced by a plain row that keeps the stitch count where the pattern gives one.
+
+Pick a size if the pattern has several, untick parts you don't want, and open it as a new design. Rows to check keep their original wording as a note. Parts are placed apart, for you to put together with **Move**.
+
+Charts, photos, scanned pages, locked PDFs and knitting can't be read. Follow the designer's terms: most patterns are for personal use.
+
 ## Shorthand
 
 | Type | Meaning |
@@ -75,6 +92,10 @@ Press **Designs**, then **Start from scratch** for an empty workspace, or pick a
 | `js/backdrop.js` | Studio backdrop for the page and pictures |
 | `js/colors.js` | Names for yarn colors |
 | `js/chart.js` | Symbol charts |
+| `js/import.js` | The import and review screens |
+| `js/web.js` | Fetches a pattern from a web page |
+| `js/pdf.js` | Text out of PDF files |
+| `js/reader.js` | Written patterns into rows and parts |
 | `js/app.js` | The interface |
 | `js/pwa.js`, `sw.js` | Installing, updates and offline use |
 

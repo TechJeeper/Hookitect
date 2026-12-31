@@ -1,9 +1,9 @@
-import { STITCHES, stitchMap, abbrOf, nameOf, howOf, YARNS, METHODS, LOOKS, deriveCustom, describeCustom, BUILTIN } from './stitches.js';
-import { parseSeq, statedCount, formatSeq, lookupFor } from './notation.js';
+import { STITCHES, stitchMap, abbrOf, nameOf, howOf, YARNS, METHODS, LOOKS, deriveCustom, describeCustom, BUILTIN, SPOTS, MAX_DOWN, canPlace, cleanPlace, useOf1 } from './stitches.js';
+import { parseSeq, statedCount, formatSeq, lookupFor, leaves, depthOf, MAX_DEPTH } from './notation.js';
 import { compilePart, layoutPart, shapeRow, squareRow, mainStitch, MAX_LEGS, unitSize, tally, borderOf } from './engine.js';
 import { encode, decode, backupFile, backupCode, readBackup, isBackup, newPart, pngWithText, codeFromPng, sanitize, unpack } from './codec.js';
 import { TEMPLATES, SHAPES, SIZED, sizedShape, measure, isBlank } from './templates.js';
-import { analyse, buildPattern, toText, toHtml, jsonLd, dim } from './pattern.js';
+import { analyse, buildPattern, toText, toHtml, jsonLd, dim, placeText } from './pattern.js';
 import { Stage } from './view3d.js';
 import { iconPath, chartSvg, legPath } from './chart.js';
 import { initDnd } from './dnd.js';
@@ -12,7 +12,7 @@ import { colorName, autoNamed } from './colors.js';
 import { cssBackdrop, paintBackdrop } from './backdrop.js';
 import { store } from './store.js';
 import { THEMES, DEFAULT, MODES, applyTheme, themeOf, modeOf, stageOf, onDevice } from './themes.js';
-import { $, h, svg, I, pop, closePop, dialog, toast, hush, tap, stepper, download, copy, slug } from './ui.js';
+import { $, h, svg, I, pop, fitPop, closePop, dialog, toast, hush, tap, stepper, download, copy, slug } from './ui.js';
 
 const ui = { zoom: 1, part: 0, row: 0, fresh: true, bad: null, said: null, tab: 'Stitches', view: '3d', arrange: null, step: null, typing: null };
 let sm, comps = [], layouts = [], cache = new Map(), stage, playing = false;
@@ -122,7 +122,10 @@ const addBorder = () => { const n = P().border?.n || 0; if (n >= 10) return toas
 // Resizing the stitches also resizes the gaps between parts, so an assembled toy stays assembled.
 const regauge = (d, g) => { const k = d.gauge.st / g.st; d.parts.forEach(p => { p.pos = p.pos.map(v => v * k); }); d.gauge = g; };
 const setGauge = id => { const y = YARNS[id]; commit(d => regauge(d, { yarn: id, st: y.st, rows: y.rows, hook: y.hook })); stage?.frame(); toast(`${y.name} gauge set`); };
-const setColor = (i, c, ti, gi) => commit(d => { const r = row(d, i); if (!r?.seq) return; if (ti == null) r.c = c; else (gi == null ? r.seq[ti] : r.seq[ti].g[gi]).c = c; });
+// A stitch in a row is found by its path: [2] is the third thing in the row, [2, 0] the first thing inside that repeat
+const listAt = (r, path) => path.slice(0, -1).reduce((l, i) => l[i].g, r.seq), tokAt = (r, path) => listAt(r, path)[path.at(-1)];
+const prune = list => list.filter(t => !t.g || (t.g = prune(t.g)).length);
+const setColor = (i, c, at) => commit(d => { const r = row(d, i); if (!r?.seq) return; if (at == null) r.c = c; else tokAt(r, at).c = c; });
 const setTimes = (i, n) => commit(d => { const r = row(d, i); if (r) r.x = n; });
 const countBefore = at => { const it = comps[ui.part].rows.filter(r => r.item < at); return it.at(-1)?.count || 0; };
 function makeRow(k, at) {
@@ -152,11 +155,11 @@ function addStitch(s, i = ui.row, at = null, g = null, extra = {}) {
   if (at == null && only.length === 1 && only[0].n === 0 && only[0].s === s) return toast(`This ${roundWord()} is already ${ab(s)} all the way ${P().mode === 'flat' ? 'across' : 'round'}.`);
   // Increase or decrease on an untouched round means all the way round, the way patterns use it
   if (at == null && only.length === 1 && only[0].n === 0 && !only[0].g && def.use && def.out.length && def.out.length !== def.use && sm.get(only[0].s).use === sm.get(only[0].s).out.length) { commit(d => { row(d, i).seq = [{ s, n: 0 }]; }); return toast(`${nameOf(def, D().terms)} all the way ${P().mode === 'flat' ? 'across' : 'round'}. Click the stitch in the ${roundWord()} to change how many.`); }
-  commit(d => { const q = row(d, i).seq, list = g == null ? q : q[g].g, k = at ?? list.length, prev = list[k - 1]; if (prev && prev.s === s && prev.n > 0 && prev.c === extra.c) prev.n++; else list.splice(k, 0, { s, n: 1, ...extra }); });
+  commit(d => { const q = row(d, i).seq, list = g == null ? q : listAt(row(d, i), [...g, 0]), k = at ?? list.length, prev = list[k - 1]; if (prev && prev.s === s && prev.n > 0 && prev.c === extra.c && !prev.p) prev.n++; else list.splice(k, 0, { s, n: 1, ...extra }); });
   reveal(i); const lost = full && room() ? full.n - room().n : 0, what = full?.g ? `${lost > 1 ? `${lost} repeats` : '1 repeat'}` : `${lost} ${full && ab(full.s)}`;
   if (lost > 0) toast(`This ${roundWord()} was already full, so ${what} came out to make room. Undo puts it back.`);
 }
-function addGroup(i, at = null) { if (!P().rows[i]?.seq) return toast('Add a stitch first, then put a repeat around it.'); commit(d => { const r = row(d, i); if (at == null && r.seq.length && !r.seq.some(t => t.g)) r.seq = [{ g: r.seq.map(t => ({ ...t, n: t.n || 1 })), n: 0 }]; else r.seq.splice(at ?? r.seq.length, 0, { g: [{ s: mainStitch(r), n: 1 }], n: r.seq.some(t => t.n === 0) ? 2 : 0 }); }); }
+function addGroup(i, at = null, g = null) { if (g) return commit(d => listAt(row(d, i), [...g, 0]).splice(at, 0, { g: [{ s: mainStitch(row(d, i)), n: 1 }], n: 2 })); if (!P().rows[i]?.seq) return toast('Add a stitch first, then put a repeat around it.'); commit(d => { const r = row(d, i); if (at == null && r.seq.length && !r.seq.some(t => t.g)) r.seq = [{ g: r.seq.map(t => ({ ...t, n: t.n || 1 })), n: 0 }]; else r.seq.splice(at ?? r.seq.length, 0, { g: [{ s: mainStitch(r), n: 1 }], n: r.seq.some(t => t.n === 0) ? 2 : 0 }); }); }
 // The size chosen for a shape is used however it is added, until it is changed
 const sizes = {}, shapeNow = id => (sizes[id] ? sizedShape(id, sizes[id], D().gauge) : SHAPES.find(x => x.id === id).make());
 const sizeText = id => sizes[id] && sizes[id].map((v, k) => `${v} cm ${SIZED[id].ask[k]}`).join(', ');
@@ -216,25 +219,43 @@ function partPop(a) {
 }
 
 // ---------- rows ----------
-function chip(t, ri, ti, gi) {
-  const s = sm.get(t.s), n = t.n === 0 ? (P().mode === 'flat' ? 'across' : 'around') : t.n > 1 ? t.n : '';
-  return h('button', { class: 'chip', drag: { kind: 'tok', ri, ti, gi }, 'data-tok': gi ?? ti, title: nameOf(s, D().terms), 'aria-label': `${nameOf(s, D().terms)} ${n}`, onclick: e => { ui.row = ri; tokPop(e.currentTarget, ri, ti, gi); } }, t.c != null && dot(t.c), icon(s), ab(t.s), n !== '' && h('em', {}, n));
+const spotName = p => [p.w && SPOTS[p.w].toLowerCase(), p.d && `${p.d} down`, p.z && 'behind', p.o > 1 && `${p.o} back`, p.u === 0 && !(p.o > 1) && !p.d && 'same stitch'].filter(Boolean).join(', ') || 'placed';
+function chip(t, ri, at) {
+  const where = t.p ? `, ${spotName(t.p)}` : '', s = sm.get(t.s), n = t.n === 0 ? (P().mode === 'flat' ? 'across' : 'around') : t.n > 1 ? t.n : '';
+  return h('button', { class: 'chip', drag: { kind: 'tok', ri, at }, 'data-tok': at.at(-1), 'data-path': at.join('.'), title: nameOf(s, D().terms) + where, 'aria-label': `${nameOf(s, D().terms)} ${n}${where}`, onclick: e => { ui.row = ri; tokPop(e.currentTarget, ri, at); } }, t.c != null && dot(t.c), icon(s), ab(t.s), t.p && h('small', {}, spotName(t.p)), n !== '' && h('em', {}, n));
 }
-function tokPop(a, ri, ti, gi = null) {
-  const r = P().rows[ri], t = gi == null ? r.seq[ti] : r.seq[ti].g[gi], s = sm.get(t.s), at = q => (gi == null ? q.seq : q.seq[ti].g), k = gi ?? ti, ed = fn => commit(d => fn(at(row(d, ri)), row(d, ri))), len = at(r).length;
-  const again = () => { const el = document.querySelectorAll(`[data-row="${ri}"] ${gi == null ? '.lane>[data-tok]' : `[data-group="${ti}"] [data-tok]`}`); const m = [...el].find(x => +x.dataset.tok === k); if (m) tokPop(m, ri, ti, gi); };
+function tokPop(a, ri, path) {
+  const r = P().rows[ri], t = tokAt(r, path), s = sm.get(t.s), at = q => listAt(q, path), k = path.at(-1), top = path.length === 1, ed = fn => commit(d => fn(at(row(d, ri)), row(d, ri))), len = at(r).length;
+  const again = () => { const m = document.querySelector(`[data-row="${ri}"] .chip[data-path="${path.join('.')}"]`); if (m) tokPop(m, ri, path); };
   const go = to => { closePop(); ed(q => { const [x] = q.splice(k, 1); q.splice(to, 0, x); }); };
   pop(a, `${nameOf(s, D().terms)} (${ab(t.s)})`, h('p', {}, howOf(s, D().terms)),
     t.n !== 0 && h('div', { class: 'line' }, h('span', {}, 'How many'), stepper('How many', t.n, 1, 999, n => ed(q => { q[k].n = n; }))),
-    gi == null && h('label', { class: 'line' }, h('span', {}, P().mode === 'flat' ? 'Fill the row' : 'Fill the round', t.n === 0 && h('p', {}, 'Untick to choose how many')), h('input', { type: 'checkbox', checked: t.n === 0, onchange: e => { ed(q => { if (e.target.checked) q.forEach(x => { if (x.n === 0) x.n = 1; }); q[k].n = e.target.checked ? 0 : 1; }); again(); } })),
-    h('div', { class: 'line' }, h('label', { for: 'tk-s' }, 'Stitch'), h('select', { id: 'tk-s', css: { width: '180px', flex: 'none' }, onchange: e => { ed(q => { q[k].s = e.target.value; }); again(); } }, [...sm.values()].filter(x => studio() || x.level === 1 || x.id === t.s).map(x => h('option', { value: x.id, selected: x.id === t.s }, nameOf(x, D().terms))))),
+    top && h('label', { class: 'line' }, h('span', {}, P().mode === 'flat' ? 'Fill the row' : 'Fill the round', t.n === 0 && h('p', {}, 'Untick to choose how many')), h('input', { type: 'checkbox', checked: t.n === 0, onchange: e => { ed(q => { if (e.target.checked) q.forEach(x => { if (x.n === 0) x.n = 1; }); q[k].n = e.target.checked ? 0 : 1; }); again(); } })),
+    h('div', { class: 'line' }, h('label', { for: 'tk-s' }, 'Stitch'), h('select', { id: 'tk-s', css: { width: '180px', flex: 'none' }, onchange: e => { ed(q => { q[k].s = e.target.value; const p = cleanPlace(q[k].p, sm.get(q[k].s)); if (p) q[k].p = p; else delete q[k].p; }); again(); } }, [...sm.values()].filter(x => studio() || x.level === 1 || x.id === t.s).map(x => h('option', { value: x.id, selected: x.id === t.s }, nameOf(x, D().terms))))),
     h('div', { class: 'line wrap' }, D().colors.map((c, i) => h('button', { class: 'sw', 'aria-label': `Work in ${c.name}`, title: c.name, 'aria-pressed': String((t.c ?? r.c) === i), css: { background: c.hex }, onclick: () => { ed(q => { if (i === r.c) delete q[k].c; else q[k].c = i; }); again(); } }))),
-    h('div', { class: 'line wrap' }, btn('Move left', () => go(k - 1), '', { disabled: k === 0 }), btn('Move right', () => go(k + 1), '', { disabled: k === len - 1 }), btn('Remove', () => { closePop(); ed((q, rr) => { q.splice(k, 1); if (gi != null && !q.length) rr.seq.splice(ti, 1); }); }, 'danger')));
+    canPlace(s) && placeBox(t, s, at(r).slice(0, k), fn => ed(q => { const p = cleanPlace(fn({ ...q[k].p }), s); if (p) q[k].p = p; else delete q[k].p; }), again),
+    h('div', { class: 'line wrap' }, btn('Move left', () => go(k - 1), '', { disabled: k === 0 }), btn('Move right', () => go(k + 1), '', { disabled: k === len - 1 }), btn('Remove', () => { closePop(); ed((q, rr) => { q.splice(k, 1); rr.seq = prune(rr.seq); }); }, 'danger')));
 }
-function grpPop(a, ri, ti) {
-  const t = P().rows[ri].seq[ti], ed = fn => commit(d => fn(row(d, ri).seq));
-  pop(a, 'Repeat', h('p', {}, 'Everything in the bracket is worked again and again.'), h('label', { class: 'line' }, h('span', {}, `Repeat to the end of the ${roundWord()}`), h('input', { type: 'checkbox', checked: t.n === 0, onchange: e => { ed(q => { if (e.target.checked) q.forEach(x => { if (x.n === 0) x.n = 1; }); q[ti].n = e.target.checked ? 0 : 2; }); closePop(); } })),
+// Where a stitch is worked, for when that isn't the top of the next one
+function placeBox(t, s, before, set, again) {
+  const flat = P().mode === 'flat', W = roundWord(), p = t.p || {}, said = h('p', { 'aria-live': 'polite' }), behind = h('label', { class: 'line', hidden: !(p.d > 1) }, h('span', {}, `Pass behind the ${W}s between`), h('input', { type: 'checkbox', checked: !!p.z, onchange: e => go({ z: e.target.checked ? 1 : 0 }) }));
+  let now = { ...p }; const show = () => { const q = cleanPlace(now, s); behind.hidden = !(now.d > 1); said.textContent = q ? `Worked ${placeText(q, t.n, s, { flat, T: D().terms })}.` : 'Worked in the top of the next stitch, the usual place.'; };
+  const go = x => { now = { ...now, ...x }; set(q => ({ ...q, ...x })); show(); };
+  // the last stitch passed over in this row that nothing has gone back to yet
+  let back = 0, gone = 0, skipped = 0; for (const x of [...before].reverse()) { if (x.s === 'sk') { if (x.n > gone) { skipped = back + x.n - gone; break; } gone -= x.n; } else if (x.p?.u === 0) gone += x.p.o > 1 ? x.n : 0; const u = z => (z.g ? z.g.reduce((m, y) => m + u(y), 0) : useOf1(z, sm)) * (z.n || 1); back += u(x); }
+  show();
+  return h('details', { class: 'where', open: !!t.p, ontoggle: fitPop }, h('summary', {}, 'Where it goes'), said,
+    h('div', { class: 'line' }, h('label', { for: 'tk-w' }, 'Hook goes in'), h('select', { id: 'tk-w', css: { width: '180px', flex: 'none' }, onchange: e => go({ w: e.target.value }) }, h('option', { value: '' }, 'Both loops, as usual'), Object.entries(SPOTS).map(([k, v]) => h('option', { value: k, selected: p.w === k }, v)))),
+    h('div', { class: 'line' }, h('span', {}, `${W[0].toUpperCase() + W.slice(1)}s down`), stepper(`${W}s down`, p.d || 1, 1, MAX_DOWN, n => go({ d: n }))), behind,
+    h('div', { class: 'line' }, h('span', {}, 'Stitches back', h('p', {}, '0 is the next stitch')), stepper('Stitches back', p.o || 0, 0, 99, n => go({ o: n }))),
+    h('div', { class: 'line' }, h('span', {}, 'Stitches used up', h('p', {}, '0 adds one without moving on')), stepper('Stitches used up', p.u ?? s.use, 0, 20, n => go({ u: n }))),
+    h('div', { class: 'line wrap' }, skipped > 0 && !(p.o === skipped && p.u === 0) && btn('Into the skipped stitch', () => { set(q => ({ ...q, d: 1, o: skipped, u: 0 })); again(); }), t.p && btn('Usual place', () => { set(() => null); again(); })));
+}
+function grpPop(a, ri, path) {
+  const r0 = P().rows[ri], t = tokAt(r0, path), ti = path.at(-1), top = path.length === 1, ed = fn => commit(d => { const r = row(d, ri); fn(listAt(r, path)); r.seq = prune(r.seq); }), deep = path.length + depthOf(t.g);
+  pop(a, 'Repeat', h('p', {}, 'Everything in the bracket is worked again and again.'), top && h('label', { class: 'line' }, h('span', {}, `Repeat to the end of the ${roundWord()}`), h('input', { type: 'checkbox', checked: t.n === 0, onchange: e => { ed(q => { if (e.target.checked) q.forEach(x => { if (x.n === 0) x.n = 1; }); q[ti].n = e.target.checked ? 0 : 2; }); closePop(); } })),
     t.n !== 0 && h('div', { class: 'line' }, h('span', {}, 'Times'), stepper('Times', t.n, 1, 999, n => ed(q => { q[ti].n = n; }))),
+    deep < MAX_DEPTH && h('div', { class: 'line wrap' }, btn('Add a repeat inside', () => { closePop(); ed(q => q[ti].g.push({ g: [{ s: mainStitch(r0), n: 1 }], n: 2 })); }), btn('Repeat all of this', () => { closePop(); ed(q => { const x = q[ti], n = x.n; if (!n) x.n = 2; q[ti] = { g: [x], n: n ? 2 : 0 }; }); })),
     h('div', { class: 'line wrap' }, btn('Unwrap', () => { closePop(); ed(q => q.splice(ti, 1, ...t.g)); }), btn('Remove', () => { closePop(); ed(q => q.splice(ti, 1)); }, 'danger')));
 }
 function rowPop(a, i) {
@@ -249,6 +270,7 @@ function rowPop(a, i) {
 const delRow = i => { const w = roundWord(); commit(d => d.parts[ui.part].rows.splice(i, 1)); toast(`${w[0].toUpperCase() + w.slice(1)} deleted. Undo brings it back.`); };
 function moveRow(from, to) { if (to === from || to === from + 1) return; const at = to > from ? to - 1 : to; ui.row = at; commit(d => { const q = d.parts[ui.part].rows, [x] = q.splice(from, 1); q.splice(at, 0, x); }); }
 
+const chips = (list, i, up = []) => list.map((t, k) => { const at = [...up, k]; return t.g ? h('div', { class: 'grp', role: 'group', 'aria-label': `Repeat ${t.n ? `${t.n} times` : P().mode === 'flat' ? 'across' : 'around'}`, 'data-group': at.join('.'), 'data-tok': k }, chips(t.g, i, at), h('button', { class: 'gn', 'aria-label': `Change repeat${t.n ? `, ${t.n} times` : ''}`, onclick: e => { ui.row = i; grpPop(e.currentTarget, i, at); } }, t.n ? `× ${t.n}` : P().mode === 'flat' ? 'across' : 'around')) : chip(t, i, at); });
 // Shorthand that couldn't be read stays on its row until it is fixed or cleared
 const badAt = i => (ui.bad?.part === ui.part && ui.bad.row === i && ui.bad.seq === JSON.stringify(P().rows[i]?.seq) ? ui.bad : null);
 function renderRows() {
@@ -266,8 +288,8 @@ function renderRows() {
         z && h('span', { class: 'ct' }, n.sts || !n.ch ? `${n.sts} ${n.sts === 1 ? 'st' : 'sts'}${n.ch ? `, ${n.ch} ch` : ''}` : `${n.ch} ch`, delta ? h('i', {}, delta > 0 ? `+${delta}` : `−${-delta}`) : null), !z && h('span', { class: 'ct' }),
         ibtn('dots', 'More', e => rowPop(e.currentTarget, i), 'mini')),
       r.loop ? h('div', { class: 'lane' }, 'Work the last', stepper('Entries to repeat', r.loop, 1, 20, n => commit(d => { row(d, i).loop = n; })), `${r.loop === 1 ? 'entry' : 'entries'}${span(i, r)} again,`, stepper('Extra times', r.x, 1, 200, n => setTimes(i, n)), r.x === 1 ? 'more time' : 'more times')
-        : h('div', { class: 'lane', 'data-lane': i }, r.seq.map((t, ti) => (t.g ? h('div', { class: 'grp', 'data-group': ti, 'data-tok': ti }, t.g.map((c, gi) => chip(c, i, ti, gi)), h('button', { class: 'gn', 'aria-label': 'Change repeat', onclick: e => { ui.row = i; grpPop(e.currentTarget, i, ti); } }, t.n ? `× ${t.n}` : p.mode === 'flat' ? 'across' : 'around')) : chip(t, i, ti))), !r.seq.length && h('span', { css: { color: 'var(--dim)' } }, 'Drop stitches here')),
-      typing && h('input', { class: 'code', value: bad?.text ?? formatSeq(r.seq, ab), 'aria-invalid': bad && 'true', 'aria-label': 'Shorthand', spellcheck: 'false', placeholder: '[5 sc, inc] *', onkeydown: e => { if (e.key === 'Enter') { e.target.blur(); document.querySelector(`[data-row="${i}"] .code`)?.focus(); } }, onchange: e => { const text = e.target.value; ui.bad = null; if (!text.trim() && r.seq.length) { e.target.value = formatSeq(r.seq, ab); err.hidden = true; e.target.removeAttribute('aria-invalid'); return; } try { const seq = parseSeq(e.target.value, lookupFor(sm, D().terms)); if (JSON.stringify(seq).includes('"c":') && seq.flatMap(t => t.g || [t]).some(t => t.c >= D().colors.length)) throw new Error('That color letter isn’t in your yarn list.'); err.hidden = true; e.target.removeAttribute('aria-invalid'); const n = statedCount(text); ui.said = n == null ? null : { part: ui.part, row: i, n, seq: JSON.stringify(seq) }; if (!commit(d => { row(d, i).seq = seq; })) { e.target.value = formatSeq(seq, ab); if (n != null) setTimeout(renderRows); } } catch (x) { err.textContent = x.message; err.hidden = false; e.target.setAttribute('aria-invalid', 'true'); ui.bad = { part: ui.part, row: i, text, msg: x.message, seq: JSON.stringify(r.seq) }; } } }), typing && err,
+        : h('div', { class: 'lane', 'data-lane': i }, chips(r.seq, i), !r.seq.length && h('span', { css: { color: 'var(--dim)' } }, 'Drop stitches here')),
+      typing && h('input', { class: 'code', value: bad?.text ?? formatSeq(r.seq, ab), 'aria-invalid': bad && 'true', 'aria-label': 'Shorthand', spellcheck: 'false', placeholder: '[5 sc, inc] *', onkeydown: e => { if (e.key === 'Enter') { e.target.blur(); document.querySelector(`[data-row="${i}"] .code`)?.focus(); } }, onchange: e => { const text = e.target.value; ui.bad = null; if (!text.trim() && r.seq.length) { e.target.value = formatSeq(r.seq, ab); err.hidden = true; e.target.removeAttribute('aria-invalid'); return; } try { const seq = parseSeq(e.target.value, lookupFor(sm, D().terms)); if (JSON.stringify(seq).includes('"c":') && leaves(seq).some(t => t.c >= D().colors.length)) throw new Error('That color letter isn’t in your yarn list.'); err.hidden = true; e.target.removeAttribute('aria-invalid'); const n = statedCount(text); ui.said = n == null ? null : { part: ui.part, row: i, n, seq: JSON.stringify(seq) }; if (!commit(d => { row(d, i).seq = seq; })) { e.target.value = formatSeq(seq, ab); if (n != null) setTimeout(renderRows); } } catch (x) { err.textContent = x.message; err.hidden = false; e.target.setAttribute('aria-invalid', 'true'); ui.bad = { part: ui.part, row: i, text, msg: x.message, seq: JSON.stringify(r.seq) }; } } }), typing && err,
       r.note && h('p', { class: 'note' }, r.note), off && h('div', { class: 'issue' }, h('span', {}, `You typed ${said.n} stitches, but this ${roundWord()} makes ${tally(a).sts}. Check it, or carry on.`), btn('Dismiss', () => { ui.said = null; renderRows(); })), iss && h('div', { class: 'issue' }, h('span', {}, issueText(iss)), fix && btn(fix[0], () => commit(fix[1]))), ruffle && h('div', { class: 'issue' }, h('span', {}, 'This will ruffle: more stitches than it needs to lie flat.')), cornerless && h('div', { class: 'issue' }, h('span', {}, 'No corners in this round, so the edges will curl up.'), squareRow(p.rows[i - 1], prev, mainStitch(r)) && btn('Add corners', () => commit(d => { row(d, i).seq = squareRow(p.rows[i - 1], prev, mainStitch(r)); }))));
   });
   if (!p.rows.length && p.start.type === 'ring') { // nothing here yet: offer the ways to begin
@@ -302,7 +324,7 @@ function renderChart() {
   const doc = new DOMParser().parseFromString(chartMarkup(at ? [] : rowsOf(ui.row), upto), 'image/svg+xml'), pic = document.importNode(doc.documentElement, true), box = $('#chart'), T = D().terms;
   // a key to every symbol in this part
   const used = [...new Set([...comps[ui.part].rows.flatMap(r => r.legs.map(l => l.base)), ...(P().border ? ['sc', 'ch', 'slst'] : P().mode === 'round' && P().join === 'join' ? ['ch', 'slst'] : [])])].map(b => [b, [...sm.values()].find(s => !s.custom && (s.deco === b || (s.out.length === 1 && s.out[0] === b && s.use <= 1)))]).filter(x => x[1]);
-  box.replaceChildren(pic, h('div', { class: 'key' }, used.map(([b, s]) => h('span', {}, svg(legPath(b, 14, 25, 14, 6, 15), 28), nameOf(s, T)))));
+  box.replaceChildren(pic, h('div', { class: 'key' }, used.map(([b, s]) => h('span', {}, svg(legPath(b, 14, 25, 14, 6, 15), 28), nameOf(s, T))), [...new Set(comps[ui.part].rows.flatMap(r => r.legs.map(l => l.pl?.w)))].filter(w => w && w !== 'sp').map(w => h('span', {}, svg(legPath('sc', 14, 25, 14, 6, 15, w), 28), SPOTS[w]))));
   if (ui.zoom !== 1) { const r = pic.getBoundingClientRect(), v = pic.viewBox.baseVal; pic.style.cssText = `flex:none;height:auto;max-width:none;width:${Math.round(Math.min(r.width, (r.height * v.width) / v.height) * ui.zoom)}px`; }
 }
 function zoom(k) { const c = $('#chart'), fx = (c.scrollLeft + c.clientWidth / 2) / c.scrollWidth, fy = (c.scrollTop + c.clientHeight / 2) / c.scrollHeight; ui.zoom = Math.max(1, Math.min(8, ui.zoom * k)); renderChart(); c.scrollTo(fx * c.scrollWidth - c.clientWidth / 2, fy * c.scrollHeight - c.clientHeight / 2); }
@@ -330,10 +352,12 @@ function locate(x, y, pl) {
   const box = el.closest('#rows'); if (!box) return null;
   const card = el.closest('[data-row]'), lane = card?.querySelector('[data-lane]');
   if (['st', 'tok', 'group'].includes(pl.kind) && lane) {
-    let grp = pl.kind === 'group' ? null : el.closest('.grp'); if (pl.kind === 'tok' && grp) { const q = P().rows[pl.ri].seq[pl.ti]; if (q?.g && pl.gi == null) grp = null; }
+    // a repeat can go inside another, up to three deep, but never inside itself
+    let grp = el.closest('.grp'); const mine = pl.kind === 'tok' ? tokAt(P().rows[pl.ri], pl.at) : null, deep = pl.kind === 'group' ? 1 : mine?.g ? depthOf([mine]) : 0;
+    while (grp && deep && (grp.dataset.group.split('.').length + deep > MAX_DEPTH || (mine && +card.dataset.row === pl.ri && `${grp.dataset.group}.`.startsWith(`${pl.at.join('.')}.`)))) grp = grp.parentElement.closest('.grp');
     const host = grp || lane, chips = [...host.children].filter(c => c.dataset.tok != null && !c.classList.contains('ghost')); let at = chips.length;
     for (let i = 0; i < chips.length; i++) { const r = chips[i].getBoundingClientRect(); if (y < r.top - 2 || (y <= r.bottom + 2 && x < r.left + r.width / 2)) { at = i; break; } }
-    return { kind: 'lane', row: +card.dataset.row, g: grp ? +grp.dataset.group : null, at, host, chips };
+    return { kind: 'lane', row: +card.dataset.row, g: grp ? grp.dataset.group.split('.').map(Number) : null, at, host, chips };
   }
   if ((pl.kind === 'color' || pl.kind === 'times') && card) { const c = pl.kind === 'color' && el.closest('.chip'); const q = c && JSON.parse(c.dataset.drag); return { kind: 'card', row: +card.dataset.row, card, tok: q || null }; }
   if (['gauge', 'shape'].includes(pl.kind)) return { kind: 'stage' };
@@ -356,15 +380,15 @@ function drop(x, y, pl) {
   let ri = t.row; if (t.kind === 'stage' && t.no) { const r = comps[t.part].rows[t.no]; if (r) { ui.part = t.part; ri = r.src ?? r.item; } }
   switch (pl.kind) {
     case 'st': if (t.kind === 'lane') addStitch(pl.s, t.row, t.at, t.g); else if (t.kind === 'gap') { ui.row = t.at; const c = P().rows.slice(0, t.at).filter(r => r.seq).at(-1)?.c ?? 0; commit(d => d.parts[ui.part].rows.splice(t.at, 0, { seq: [{ s: pl.s, n: 0 }], c, x: 1, note: '' })); } else if (ri != null) addStitch(pl.s, ri); else addStitch(pl.s, -1); break;
-    case 'group': if (t.kind === 'lane') { ui.row = t.row; addGroup(t.row, P().rows[t.row].seq.some(q => q.g) ? t.at : null); } else addGroup(ui.row); break;
+    case 'group': if (t.kind === 'lane') { ui.row = t.row; addGroup(t.row, t.g || P().rows[t.row].seq.some(q => q.g) ? t.at : null, t.g); } else addGroup(ui.row); break;
     case 'tok': if (t.kind === 'lane') { ui.row = t.row; commit(d => {
-      const rs = d.parts[ui.part].rows, from = pl.gi != null ? rs[pl.ri].seq[pl.ti].g : rs[pl.ri].seq, k = pl.gi ?? pl.ti, tok = from[k], to = t.g != null ? rs[t.row].seq[t.g].g : rs[t.row].seq; if (t.g != null && tok.n === 0) tok.n = 1;
-      const mark = {}; from[k] = mark; to.splice(t.at, 0, tok); from.splice(from.indexOf(mark), 1); if (pl.gi != null && !from.length) rs[pl.ri].seq = rs[pl.ri].seq.filter(q => !q.g || q.g.length);
+      const rs = d.parts[ui.part].rows, from = listAt(rs[pl.ri], pl.at), k = pl.at.at(-1), tok = from[k], to = t.g != null ? listAt(rs[t.row], [...t.g, 0]) : rs[t.row].seq; if (t.g != null && tok.n === 0) tok.n = 1;
+      const mark = {}; from[k] = mark; to.splice(t.at, 0, tok); from.splice(from.indexOf(mark), 1); rs[pl.ri].seq = prune(rs[pl.ri].seq);
       const q = rs[t.row].seq; if (q.filter(z => z.n === 0).length > 1 && tok.n === 0) tok.n = 1; }); } break;
     case 'row': if (t.kind === 'gap') moveRow(pl.i, t.at); break;
     case 'new': addRow(pl.k, t.kind === 'gap' ? t.at : ri != null ? ri + 1 : P().rows.length); break;
     case 'times': if (t.kind === 'gap') { const r = makeRow('even', t.at); r.x = pl.n; ui.row = t.at; commit(d => d.parts[ui.part].rows.splice(t.at, 0, r)); } else if (ri != null) { ui.row = ri; setTimes(ri, pl.n); } break;
-    case 'color': if (ri != null) { if (t.tok) setColor(ri, pl.c, t.tok.ti, t.tok.gi); else { ui.row = ri; setColor(ri, pl.c); } } break;
+    case 'color': if (ri != null) { if (t.tok) setColor(ri, pl.c, t.tok.at); else { ui.row = ri; setColor(ri, pl.c); } } break;
     case 'gauge': setGauge(pl.id); break;
     case 'shape': addShape(pl.id); break;
   }

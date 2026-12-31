@@ -1,4 +1,5 @@
 // Written pattern generator: one structured document, rendered as text, Markdown or HTML.
+import { leaves } from './notation.js';
 import { stitchMap, abbrOf as shortOf, nameOf, howOf, YARNS, BASES } from './stitches.js';
 import { compilePart, layoutPart, unitSize, tally, turnCh, borderOf, pullOf, isClosed as pulledShut } from './engine.js';
 
@@ -11,19 +12,28 @@ const plural = (n, a, b = a + 's') => `${n} ${n === 1 ? a : b}`;
 
 export function analyse(design, compiled) {
   const sm = stitchMap(design), comps = compiled || design.parts.map(p => compilePart(p, sm));
-  const { w } = unitSize(design.gauge), used = new Map(), yarn = {}; let stitches = 0;
+  const { w } = unitSize(design.gauge), used = new Map(), yarn = {}, placed = []; let stitches = 0, skill = 0;
   comps.forEach((c, i) => {
     const m = design.parts[i].pair ? 2 : 1;
     for (const [k, v] of Object.entries(c.yarn)) yarn[k] = (yarn[k] || 0) + (v * w * m) / 100;
-    for (const r of c.rows) { stitches += r.count * m * (r.no ? 1 : 0); for (const t of r.tokens) for (const s of t.g || [t]) if (t.n) used.set(s.s, sm.get(s.s)); }
+    for (const r of c.rows) { stitches += r.count * m * (r.no ? 1 : 0); for (const t of r.tokens) if (t.n) for (const s of leaves([t])) { used.set(s.s, sm.get(s.s)); if (s.p) placed.push(s.p); if (s.p?.d > 1 || s.p?.o) skill = 2; } }
   });
   design.parts.forEach((p, i) => { const b = borderOf(comps[i], p, design.gauge); if (!b) return; const n = b.rounds.reduce((x, y) => x + y, 0) * (p.pair ? 2 : 1); stitches += n; yarn[b.c] = (yarn[b.c] || 0) + (n * BASES.sc.yarn * w) / 100; });
-  const list = [...used.values()], lv = list.some(s => s.custom) || list.some(s => ['fpdc', 'bpdc', 'pop', 'cl', 'dtr', 'lpst'].includes(s.id)) ? 2 : list.some(s => s.level === 2 || s.id === 'bob' || s.id === 'tr') || design.parts.length > 3 ? 1 : 0;
-  return { sm, comps, used: list, yarn, stitches, level: ['Beginner', 'Easy', 'Intermediate'][lv] };
+  const list = [...used.values()], lv = list.some(s => s.custom) || list.some(s => ['fpdc', 'bpdc', 'pop', 'cl', 'dtr', 'lpst'].includes(s.id)) || skill ? 2 : list.some(s => s.level === 2 || s.id === 'bob' || s.id === 'tr') || design.parts.length > 3 ? 1 : 0;
+  return { sm, comps, placed, used: list, yarn, stitches, level: ['Beginner', 'Easy', 'Intermediate'][lv] };
 }
 
 // Published patterns write these as two words
 const abbrOf = (s, T) => (s.id === 'blsc' || s.id === 'flsc' ? `${s.id === 'blsc' ? 'BLO' : 'FLO'} ${T === 'UK' ? 'dc' : 'sc'}` : shortOf(s, T));
+
+// "in the front loop of the next st 2 rounds below". n is how many, or 0 for every stitch of the row
+export function placeText(p, n, def, { flat = false, T = 'US' } = {}) {
+  const { d = 1, w, z, o = 0, u = def.use } = p, R = flat ? 'rows' : 'rounds', one = def.out.length > 1 || def.use > 1;
+  const deep = d > 1 ? ` ${d} ${R} below` : '', behind = z ? ` (working behind the ${R} between)` : '', free = d > 1 && !u ? ` (don’t ${T === 'UK' ? 'miss' : 'skip'} a stitch for it)` : '';
+  const which = o > 1 || o && u ? `the st ${o + (u ? 1 : 0)} back` : !u && d === 1 ? 'the same st' : !n ? 'each st' : n > 1 ? `${one ? 'each of ' : ''}the next ${n * (one ? 1 : def.use)} sts` : def.use > 1 ? `the next ${def.use} sts` : 'the next st';
+  const at = w === 'sp' ? (!n ? 'in each chain space' : n > 1 ? `in each of the next ${n} chain spaces` : o > 0 ? 'in the chain space just used' : !u ? 'in the same chain space' : 'in the next chain space') : `${{ fl: 'in the front loop of', bl: 'in the back loop of', fp: 'around the front post of', bp: 'around the back post of' }[w] || 'in'} ${which}`;
+  return at + deep + behind + free;
+}
 
 function seqText(r, design, sm, { ring, cont }) {
   const T = design.terms, a = id => abbrOf(sm.get(id), T);
@@ -33,15 +43,18 @@ function seqText(r, design, sm, { ring, cont }) {
   const one = t0 => { const t = ringed(t0);
     const c = t.c != null && t.c !== r.c ? ` in ${design.colors[t.c].name}` : '';
     if (t.s === 'ch') return `ch ${t.n}${c}`;
+    if (t.p) { const d = sm.get(t.s), many = d.out.length > 1 || d.use > 1; return `${t.n > 1 && !many ? t.n + ' ' : ''}${a(t.s)}${c} ${placeText(t.p, t.n, d, { flat: cont === 'across', T })}`; }
     return `${t.n > 1 ? t.n + ' ' : ''}${a(t.s)}${c}`;
   };
   if (toks.length === 1 && !toks[0].g) {
     const t = ringed(toks[0]), d = sm.get(t.s), c = t.c != null && t.c !== r.c ? ` in ${design.colors[t.c].name}` : '';
     if (ring) return `${t.n} ${a(t.s)}${c} into the ring`;
-    if (d.use === 1 && t.n === r.avail) return `${a(t.s)}${c} in each st ${cont}`;
+    if (t.p && t.n > 1 && t.n * (t.p.u ?? d.use) === r.avail) return `${a(t.s)}${c} ${placeText(t.p, 0, d, { flat: cont === 'across', T })} ${cont}`;
+    if (!t.p && d.use === 1 && t.n === r.avail) return `${a(t.s)}${c} in each st ${cont}`;
     return `${one(t)}${d.use > 1 && t.n > 1 && r.used === r.avail ? ` ${cont}` : ''}`;
   }
-  const s = toks.map(t => (t.g ? (t.n === 1 ? t.g.map(one).join(', ') : `[${t.g.map(one).join(', ')}] × ${t.n}`) : one(t))).join(', ');
+  // brackets change shape with depth, the way published patterns show a repeat inside a repeat
+  const all = (list, deep) => list.map(t => { if (!t.g) return one(t); const s = all(t.g, t.n === 1 ? deep : deep + 1); return t.n === 1 ? s : deep % 2 ? `(${s}) × ${t.n}` : `[${s}] × ${t.n}`; }).join(', '), s = all(toks, 0);
   return ring ? `into the ring: ${s}` : s;
 }
 
@@ -151,8 +164,13 @@ export function buildPattern(design, analysis) {
   for (const id of [...need]) for (const b of sm.get(id).out) if (['sc', 'hdc', 'dc', 'tr', 'dtr', 'ch'].includes(b)) need.add(b);
   if (/\bch \d/i.test(said)) need.add('ch'); need.delete('sk');
   how.items.push(...[...sm.values()].filter(s => need.has(s.id)).map(s => `${nameOf(s, T)} (${abbrOf(s, T)}): ${howOf(s, T)}`));
-  const eg = doc.parts.flatMap(p => p.lines).map(l => /\[[^\]]+\] × (\d+)/.exec(l.text)).filter(Boolean).sort((x, y) => x[0].length - y[0].length)[0]; // the shortest repeat in this pattern
+  const eg = doc.parts.flatMap(p => p.lines).map(l => /\[[^\][()]+\] × (\d+)/.exec(l.text)).filter(Boolean).sort((x, y) => x[0].length - y[0].length)[0]; // the shortest repeat in this pattern
   notes.splice(notes.indexOf('[]'), 1, ...(eg ? [`Square brackets mean repeat. For example, ${eg[0]} means: work everything inside the brackets, in order, ${eg[1]} times in total.`] : []));
+  const put = A.placed; if (/\) × \d/.test(said)) notes.push('A repeat can hold another repeat. Finish the round brackets the number of times shown, then carry on inside the square brackets.');
+  if (put.some(p => p.d > 1)) { const any = design.parts.some(p => p.mode === 'flat'), R = any ? 'row' : 'round'; notes.push(`“2 ${R}s below” is the ${R} under the one you would normally work into. Pull up a tall, loose loop so the stitch reaches without puckering.${put.some(p => p.d > 1 && p.u == null) ? ` Unless it says otherwise, work in front of the ${R}s between, and leave the stitch behind it unworked.` : ''}`); }
+  if (put.some(p => p.w === 'fp' || p.w === 'bp')) notes.push('The post is the upright part of a stitch. Around the front post: hook in from the front, behind the post, and out to the front. Around the back post: the other way round, from the back.');
+  if (put.some(p => p.w === 'fl' || p.w === 'bl')) notes.push('The top of a stitch looks like a V with two loops. The front loop is the one nearer to you, and the back loop is the one further away.');
+  if (put.some(p => p.o > 1)) notes.push('“The st 2 back” is counted backwards from the next stitch you would work into: 1 back is the last one used, 2 back is the one before it.');
   if (/\b[BF]LO\b/.test(said)) notes.push(`The top of a stitch looks like a V with two loops. ${/\bBLO\b/.test(said) ? 'Back loop only (BLO) means go under just the loop further from you. ' : ''}${/\bFLO\b/.test(said) ? 'Front loop only (FLO) means go under just the loop nearer to you.' : ''}`.trim());
   if (design.parts.length > 1) {
     const asm = fixed.map(([i, k]) => { const p = design.parts[i], q = design.parts[k], nm = x => (/\d$/.test(x.name) ? x.name : `the ${x.name.toLowerCase()}`), what = p.pair ? `both ${p.name.toLowerCase()} pieces` : nm(p), S = T === 'UK' ? 'dc' : 'sc';

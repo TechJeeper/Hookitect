@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { STITCHES, stitchMap, deriveCustom } from '../js/stitches.js';
+import { STITCHES, stitchMap, deriveCustom, cleanPlace } from '../js/stitches.js';
 import { parseSeq, statedCount, formatSeq, lookupFor } from '../js/notation.js';
 import { compilePart, layoutPart, unitSize, shapeRow, squareRow, resolveSeq, mainStitch, tally, borderOf } from '../js/engine.js';
 import { backupFile, backupCode, readBackup, isBackup, sanitize, encode, decode, pack, unpack, newPart, pngWithText, codeFromPng } from '../js/codec.js';
 import { readPattern, toDesign, looksWritten } from '../js/reader.js'; import { pdfText } from '../js/pdf.js';
-import { pageUrl, pageText, isBlocked } from '../js/web.js';
+import { pageUrl, pageText, isBlocked, readPage } from '../js/web.js';
 import { isBlank, TEMPLATES, SHAPES, ballRows, sizedShape, measure } from '../js/templates.js';
 import { buildPattern, toText, toHtml, analyse } from '../js/pattern.js';
 import { chartSvg } from '../js/chart.js';
@@ -41,7 +41,7 @@ test('shapeRow hits its target for any count', () => {
 test('notation round-trips and accepts common spellings', () => {
   for (const t of ['2 sc, [5 sc, inc] x6, sc *', '[sc, bob@B, 2 dc] *', 'sc@C *']) assert.deepEqual(P(formatSeq(P(t), s => s)), P(t));
   assert.deepEqual(P('sc 5'), P('5 sc')); assert.deepEqual(P('(sc 5, inc) * 6'), P('[5 sc, inc] x6')); assert.deepEqual(P('sc around'), P('sc *'));
-  for (const bad of ['[sc', 'sc]', 'zzz', '[sc *] x2', '[[sc] x2] x3', '0 sc', '&']) assert.throws(() => P(bad), bad);
+  for (const bad of ['[sc', 'sc]', 'zzz', '[sc *] x2', '[[[[sc] x2] x2] x2] x3', '[[sc] *] x2', 'sc{wiggle}', '0 sc', '&']) assert.throws(() => P(bad), bad);
 });
 test('fill leaves a remainder that is reported', () => {
   const c = compilePart(newPart({ start: { type: 'tube', n: 20 }, rows: [{ seq: P('[2 sc, inc] *'), c: 0, x: 1 }] }), sm);
@@ -408,4 +408,33 @@ test('a motif in a blanket lies flat, a hat does not, and a border is left out',
   const rounds = 'Round 1: 6 sc in magic ring (6)\nRound 2: 2 sc in each st around (12)\nRound 3: (sc, inc) x 6 (18)\nRound 4: (2 sc, inc) x 6 (24)\n';
   assert.equal(readPattern(`Garden Blanket\nCircle Motif\n${rounds}`).parts[0].form, 'disc'); assert.equal(readPattern(`Garden Hat\nHat\n${rounds}Round 5: sc in each st around (24)\nRound 6: sc in each st around (24)\n`).parts[0].form, 'round');
   const r = readPattern(`Garden Blanket\nCircle Motif\n${rounds}\nBorder\nRound 1: 6 sc in ring (6)\nRound 2: inc in each st around (12)\n`); assert.deepEqual(r.parts.map(p => p.name), ['Circle Motif']); assert.ok(r.skipped.includes('Border'));
+});
+
+const L = t => P(t), disc = rows => sanitize({ parts: [newPart({ form: 'disc', start: { type: 'ring', n: 8 }, rows: rows.map(s => ({ seq: L(s), c: 0, x: 1, note: '' })) })] });
+const PLACED = ['sc *', 'inc *', '[sc, inc] *', '[2 sc, dc{fp 2down}] *', '[sc, sk, dc, dc{back2 uses0}] *', '[[sc, dc{fl 2down}] x2, 2 sc] *', 'tr{bp 3down behind} *'];
+test('where a stitch goes, and repeats inside repeats, survive shorthand, codes and backups', async () => {
+  const d = disc(PLACED); assert.deepEqual(d.parts[0].rows.map(r => formatSeq(r.seq, s => s)), PLACED);
+  assert.deepEqual((await decode(await encode(d))).parts[0].rows, d.parts[0].rows);
+  assert.deepEqual(L('dc{fp 2 down}'), [{ s: 'dc', n: 1, p: { d: 2, w: 'fp' } }]);
+  assert.equal(cleanPlace({ d: 1, o: 0, u: 1, w: 'nope', z: 1 }, sm.get('dc')), null, 'the usual place is not stored');
+});
+test('placed stitches count properly and start where they say', () => {
+  const d = disc(PLACED), c = compilePart(d.parts[0], sm); assert.deepEqual(c.issues, []); assert.deepEqual(c.rows.slice(1).map(r => r.count), [8, 16, 24, 24, 24, 24, 24]);
+  const post = c.rows[4].legs.filter(l => l.pl); assert.equal(post.length, 8); assert.ok(post.every(l => l.row === 2), 'two rounds below round 4 is round 2');
+  const cross = c.rows[5].legs.filter(l => l.pl); assert.ok(cross.every(l => l.row === 4)); assert.deepEqual(cross.map(l => Math.floor(l.q)), [1, 4, 7, 10, 13, 16, 19, 22], 'into the stitch that was skipped');
+  assert.ok(compilePart(disc(['sc *', 'dc{4down} *']).parts[0], sm).issues.some(i => i.kind === 'deep'));
+  for (const mode of ['round', 'flat']) { const p = newPart({ mode, start: { type: 'chain', n: 24 }, rows: ['sc *', 'sc *', '[2 sc, dc{fl 2down}] *', '[sc, tr{bp 3down behind}, sc] *'].map(s => ({ seq: L(s), c: 0, x: 1, note: '' })) }), k = compilePart(p, sm); assert.deepEqual(k.issues.filter(i => i.kind !== 'ruffle'), []); for (const l of layoutPart(k, p, G).legs) assert.ok([...l.a, ...l.b].every(Number.isFinite)); assert.ok(!/NaN|undefined/.test(chartSvg(k, p, d.colors))); }
+});
+test('the written pattern says where stitches go in US and UK terms', () => {
+  const d = disc(PLACED), t = toText(buildPattern(d)); assert.match(t, /\[2 sc, dc around the front post of the next st 2 rounds below\] × 8/); assert.match(t, /\[sc, sk, dc, dc in the st 2 back\] × 8/); assert.match(t, /\[\(sc, dc in the front loop of the next st 2 rounds below\) × 2, 2 sc\] × 4/); assert.match(t, /working behind the rounds between/); assert.match(t, /leave the stitch behind it unworked/);
+  const uk = toText(buildPattern({ ...d, terms: 'UK' })); assert.match(uk, /tr around the front post of the next st 2 rounds below/); assert.doesNotMatch(uk, /\bsc\b/);
+});
+test('imports stitches worked below, around posts, into skipped stitches, and nested repeats', () => {
+  const r = readPattern(`Test Mat\nMat\nRound 1: 8 sc in magic ring. (8)\nRound 2: 2 sc in each st around. (16)\nRound 3: *Sc in next st, 2 sc in next st; repeat from * around. (24)\nRound 4: *Sc in next 2 sts, dc in the front loop of the next st 2 rounds below; repeat from * around. (24)\nRound 5: *Sc in next st, skip next st, dc in next st, dc in the skipped st; repeat from * around. (24)\nRound 6: Fptr around each st around. (24)\nRound 7: [(Sc in next st, hdc in next st) 3 times, 2 sc in next st, sc in next st] 3 times. (27)`);
+  assert.deepEqual(r.parts[0].rows.map(x => x.status), Array(7).fill('ok')); const got = r.parts[0].rows.map(x => formatSeq(x.seq, s => s));
+  assert.match(got[3], /dc\{fl 2down\}/); assert.match(got[4], /dc\{back2 uses0\}/); assert.match(got[5], /tr\{fp\}/); assert.match(got[6], /\[\[sc, hdc\] x3, inc, sc\]/);
+});
+test('a refusal by the page-reading service is not blamed on the address', async () => {
+  const real = globalThis.fetch; globalThis.fetch = async () => new Response('{}', { status: 401 });
+  try { await assert.rejects(readPage('https://example.com/hat'), /isn’t accepting requests/); } finally { globalThis.fetch = real; }
 });

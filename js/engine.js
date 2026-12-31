@@ -1,11 +1,12 @@
 // Turns a part (rows of tokens) into counted stitches, then into 3D positions.
 // No DOM and no three.js here, so it can be tested in Node.
-import { BASES, BUILTIN, yarnOf } from './stitches.js';
+import { BASES, BUILTIN, yarnOf, useOf1 } from './stitches.js';
+import { leaves } from './notation.js';
 
 export const MAX_LEGS = 24000;
 export const MAX_ROWS = 1000;
 
-const useOf = (t, sm) => (t.g ? t.g.reduce((a, c) => a + useOf(c, sm) * (c.n || 1), 0) : sm.get(t.s)?.use ?? 0);
+const useOf = (t, sm) => (t.g ? t.g.reduce((a, c) => a + useOf(c, sm) * (c.n || 1), 0) : useOf1(t, sm));
 const isFill = t => t.n === 0;
 
 // Work out how many times each token really happens given `avail` stitches to work into.
@@ -51,23 +52,26 @@ export function compilePart(part, sm, budget = MAX_LEGS) {
     const r = { no, item: e.item, loop: e.loop, src: e.src, copy: e.copy, avail, used: res.used, tokens: res.tokens, c: e.row.c, note: e.row.note, legs: [], tops: [], count: 0, h: 0 };
     // a round of a square that begins with a corner begins at the first corner of the round before, not at its first stitch
     let k = 0, j = 0; const from = part.form === 'square' && !ring ? cornerStart(res.tokens, prev, sm) : 0;
-    const heights = [], place = (t, c) => {
+    let far = 0; const heights = [], place = (t, c) => {
       const d = sm.get(t.s); if (!d) return;
-      const col = t.c ?? c;
+      const col = t.c ?? c, p = d.id === 'dropdc' ? { d: 2, w: 'fl', ...t.p } : t.p, use = t.p?.u ?? d.use;
       yarn[col] = (yarn[col] || 0) + yarnOf(d);
-      const O = d.out.length, L = O ? Math.max(d.use, O) : 0;
+      const O = d.out.length, L = O ? Math.max(use || 1, O) : 0, mid0 = from + k + (use ? use / 2 : -0.5), deep = p?.d > 1 ? Math.max(0, no - p.d) : no - 1;
+      if (p?.d > no) far = Math.max(far, p.d);
+      const over = rows.slice(deep + 1).reduce((a, q) => a + q.h, 0), tallOf = b => { const h = d.custom ? d.h : BASES[b].h; return b === 'drop' || !over ? h : Math.max(Math.min(1, h), h - over); }; // the part of a long stitch that lies over earlier rows adds no height
       for (let l = 0; l < L; l++) {
-        const b = d.out[Math.floor((l / L) * O)];
-        r.legs.push({ a: from + k + ((l + 0.5) / L) * d.use, b: j + ((l + 0.5) / L) * O, base: b, c: col, h: b === 'ch' ? 0 : d.custom ? d.h : BASES[b].h, wide: Math.max(0.62, O / L), own: d.use === 0 || b === 'ch', ...(O > d.use && d.use && d.use <= 2 ? { ca: from + k + d.use / 2, mid: j + O / 2 } : d.use > O && O === 1 ? { cb: j + 0.5 } : {}), multi: O > 2 && l === 0 ? O : 0, st: d.id });
+        const b0 = d.out[Math.floor((l / L) * O)], b = b0 === 'sc' && !(p?.d > 1) ? { fl: 'flo', bl: 'blo' }[p?.w] || b0 : b0 === 'dc' && !(p?.d > 1) ? { fp: 'fp', bp: 'bp' }[p?.w] || b0 : b0, a = use ? from + k + ((l + 0.5) / L) * use : mid0;
+        r.legs.push({ a, b: j + ((l + 0.5) / L) * O, base: b, c: col, h: b === 'ch' ? 0 : tallOf(b), wide: Math.max(0.62, O / L), own: d.use === 0 || b === 'ch', ...(p && b !== 'ch' ? { pl: p, row: deep, q: below(rows, no - 1, deep, (p.w === 'sp' || O > use ? mid0 : a) - (use ? p.o || 0 : (p.o || 1) - 1), part.mode === 'flat') } : {}), ...(O > use && use <= 2 ? { ca: mid0, mid: j + O / 2 } : use > O && O === 1 ? { cb: j + 0.5 } : {}), multi: O > 2 && l === 0 ? O : 0, st: d.id });
       }
       if (d.deco) r.legs.push({ a: from + k, b: j, base: d.deco, c: col, h: 0, wide: 1, own: true, deco: true, st: d.id });
-      for (const b of d.out) heights.push(b === 'ch' ? 0 : d.custom ? d.h : BASES[b].h);
-      k += d.use; j += O;
+      for (const b of d.out) heights.push(b === 'ch' ? 0 : tallOf(b));
+      k += use; j += O;
     };
-    outer: for (const t of res.tokens) for (let n = 0; n < t.n; n++) {
-      if (total + r.legs.length > budget) { truncated = true; break outer; }
-      if (t.g) { for (const c of t.g) for (let m = 0; m < (c.n || 1); m++) place(c, e.row.c); } else place(t, e.row.c);
-    }
+    const work = list => { for (const t of list) for (let n = 0; n < (list === res.tokens ? t.n : t.n || 1); n++) {
+      if (total + r.legs.length > budget) truncated = true; if (truncated) return;
+      if (t.g) work(t.g); else place(t, e.row.c);
+    } };
+    work(res.tokens);
     if (truncated) { issues.push({ item: e.item, row: no, kind: 'big', text: 'The picture and chart stop here, because this design is very big. The written pattern still has every row.' }); break; }
     r.count = j;
     r.h = Math.max(0.4, ...heights);
@@ -81,6 +85,7 @@ export function compilePart(part, sm, budget = MAX_LEGS) {
       if (left > 0) issues.push({ item: e.item, row: no, kind: 'left', n: left, text: `${R} ${no} leaves ${left} ${left > 1 ? 'stitches' : 'stitch'} unworked.` });
       if (left < 0) issues.push({ item: e.item, row: no, kind: 'over', n: -left, text: `${R} ${no} needs ${-left} more ${left < -1 ? 'stitches' : 'stitch'} than round ${no - 1} has.`.replace(/than round (\d+) has/, (m, k) => (k === '0' ? 'than the starting chain has' : `than ${R.toLowerCase()} ${k} has`)) });
     }
+    if (far && !seen) issues.push({ item: e.item, row: no, kind: 'deep', text: `${R} ${no} has a stitch that goes ${far} ${R.toLowerCase()}s down, further than the start.` });
     if (!r.count && !seen) issues.push({ item: e.item, row: no, kind: 'empty', text: `${R} ${no} has no stitches yet.` });
     rows.push(r);
     if (!r.count) break;
@@ -88,8 +93,18 @@ export function compilePart(part, sm, budget = MAX_LEGS) {
   return { rows, issues, yarn, total, truncated };
 }
 
+// Where position `a` of a row leads, followed stitch by stitch down to an earlier row. Rows that turn count from the other end.
+function below(rows, i, to, a, flat) {
+  const near = r => { if (r.up) return r.up; const s = [], n = []; for (const l of r.legs) if (!l.deco) { const j = Math.floor(l.b); s[j] = (s[j] || 0) + l.a; n[j] = (n[j] || 0) + 1; } Object.defineProperty(r, 'up', { value: s.map((v, j) => v / n[j]) }); return r.up; };
+  for (;; i--) {
+    const r = rows[i], n = r.count || 1; let q = flat ? n - a : a; q = flat ? Math.max(0.01, Math.min(n - 0.01, q)) : ((q % n) + n) % n;
+    if (i <= to || i < 1) return q;
+    const j = Math.floor(q), up = near(r); a = (up[j] ?? q) + (r.avail === n ? q - j - 0.5 : 0);
+  }
+}
+
 function cornerStart(tokens, prev, sm) {
-  const [t, u] = (tokens[0]?.g || tokens), one = t && (t.s === 'sk' ? u : t), d = one && sm.get(one.s); if (!d || d.out.length < 3 || d.out[0] === 'ch' || d.out.at(-1) === 'ch' || !d.out.includes('ch')) return 0;
+  const [t, u] = leaves(tokens), one = t && (t.s === 'sk' ? u : t), d = one && sm.get(one.s); if (!d || d.out.length < 3 || d.out[0] === 'ch' || d.out.at(-1) === 'ch' || !d.out.includes('ch')) return 0;
   const gap = prev.legs.find((l, i) => l.base === 'ch' && prev.legs[i + 1]?.base === 'ch'); return gap ? Math.floor(gap.b) : 0;
 }
 
@@ -160,7 +175,7 @@ export function cornerAt(R) {
 // The next round of a square. Double crochet squares turn on a chain space and gain 16 a round; single crochet
 // squares put 3 in the corner stitch and gain 8. `prev` is the row being worked into.
 export function squareRow(prev, count, s) {
-  const list = prev?.seq?.flatMap(t => t.g || [t]) || [], corner = x => x === 'ch' || x === 'corner' || x === 'sccorner', t = (st, n) => (n > 0 ? [{ s: st, n }] : []);
+  if (prev?.seq?.some(t => t.g?.some(x => x.g))) return null; const list = leaves(prev?.seq), corner = x => x === 'ch' || x === 'corner' || x === 'sccorner', t = (st, n) => (n > 0 ? [{ s: st, n }] : []);
   if (list.some(x => corner(x.s))) {
     const m = (count - 8) / 4; if (prev.seq.length !== 1 || !Number.isInteger(m) || m < 1) return null;
     // stitches worked before the first corner of the last round
@@ -172,6 +187,9 @@ export function squareRow(prev, count, s) {
   const st = s === 'sc' ? 'sc' : 'dc', c = { s: s === 'sc' ? 'inc3' : 'dcinc3', n: 1 }, side = count / 4 - 1;
   return k ? [...t(st, k), c, { g: [...t(st, side), c], n: 3 }, ...t(st, side - k)] : [{ g: [c, ...t(st, side)], n: 0 }];
 }
+
+// Where a placed stitch is held: how far up its foot row, and how far in front of the fabric its two ends are
+const spot = ({ pl: { d = 1, w: at, z }, base }, w) => { const f = d > 1 ? (z ? -1 : 1) : 0, post = at === 'fp' ? 1 : at === 'bp' ? -1 : 0; return { t: post ? 0.5 : at === 'sp' ? 0.75 : 1, foot: w * (f * (base === 'drop' ? 0.2 : 0.32) + post * 0.12 + (at === 'fl' && !f ? 0.06 : 0)), top: base === 'drop' ? 0 : w * (f * 0.26 + (z ? 0 : post * 0.08)) }; };
 
 function layoutRound(comp, part, u) {
   const { w } = u, P = roundProfile(comp, part, u), n = comp.rows.length, sign = part.flip ? -1 : 1;
@@ -196,25 +214,20 @@ function layoutRound(comp, part, u) {
     const nr = ty, ny = -tr, o = out + ruf, rr = Math.max(0.01, r + nr * o);
     return { p: [rr * s, (y + ny * o) * sign, rr * c], n: [nr * s, ny * sign, nr * c] };
   };
-  // a drop stitch starts one round further down, in front of the round it passes
-  const under = (i, frac) => {
-    const lift = w * 0.2; if (i < 2 || !(P.square || P.disc)) return at(Math.max(0, i - 1), frac, 0, lift);
-    const q = at(i - 1, frac, 1, lift), big = P.r[i - 1], k = P.r[i - 2] / big; q.p = q.p.map((v, a) => (a < 2 && (P.disc || Math.abs(Math.abs(v) - big) < 1e-6) ? v * k : v)); return q;
-  };
   const legs = [];
   for (let i = 0; i < n; i++) {
     const R = comp.rows[i], pr = comp.rows[Math.max(0, i - 1)], N = R.count || 1, M = pr.count || 1;
     const width = Math.min(w * 1.25, P.square ? (8 * P.r[i]) / N : (TAU * P.r[i]) / N);
     for (const L of R.legs) {
-      const B = at(i, L.b / N, L.t);
+      const s = L.pl && spot(L, w), B = at(i, L.b / N, L.t, s ? s.top : 0);
       let A;
       if (L.own || !i) { A = i ? at(i, L.b / N, L.base === 'ch' ? Math.max(0, 1 - 0.4 / R.h) : 0) : { p: B.p.slice(), n: B.n }; if (!i) A.p[1] -= 0.4 * u.h * sign; }
       else if (i === 1 && part.start.type === 'ring') A = at(0, L.b / N - phase[0] + phase[1], 1);
-      else if (L.base === 'drop') A = under(i, L.a / M);
+      else if (s) { const T = comp.rows[L.row]; A = !L.row && part.start.type === 'ring' ? at(0, L.b / N - phase[0] + phase[i], 1, s.foot) : at(L.row, L.q / (T.count || 1), s.t * (T.tops[Math.floor(L.q) % (T.count || 1)] ?? 1), s.foot); }
       else A = at(i - 1, L.a / M, pr.tops[Math.floor(L.a) % M] ?? 1);
       // where a round doesn't fit the one before, its feet would land far away: on a flat piece they go straight below instead
-      if ((P.square || P.disc) && i > 1 && !L.own && Math.hypot(...A.p.map((v, k) => v - B.p[k])) > (P.r[i] - P.r[i - 1]) * 2.6 + w * 2) A = L.base === 'drop' ? under(i, L.b / N + phase[i] - phase[i - 1]) : at(i, L.b / N, 0);
-      legs.push({ base: L.base, c: L.c, row: i, a: A.p, b: B.p, n: B.n, w: width * L.wide });
+      if ((P.square || P.disc) && i > 1 && !L.own && Math.hypot(...A.p.map((v, k) => v - B.p[k])) > (s ? (P.r[i] - P.r[L.row]) * 1.6 + w * (1.5 + (L.pl.o || 0) * 1.4) : (P.r[i] - P.r[i - 1]) * 2.6 + w * 2)) A = s ? at(L.row, L.b / N + phase[i] - phase[L.row], s.t, s.foot) : at(i, L.b / N, 0);
+      legs.push({ base: L.base, c: L.c, row: i, a: A.p, b: B.p, n: B.n, w: width * L.wide, ...(s ? { pl: L.pl } : {}) });
     }
   }
   const strips = []; // surface used for backing and picking
@@ -271,12 +284,12 @@ function layoutFlat(comp, part, u, border) {
   for (let i = 1; i < n; i++) {
     const R = comp.rows[i], prev = comp.rows[i - 1], d = -X[i - 1].d;
     let s = 0, m = 0;
-    for (const L of R.legs) if (!L.own) { s += xs(i - 1, prev.count - L.a) - d * L.b * W[i]; m++; }
+    for (const L of R.legs) if (!L.own && L.pl?.u !== 0) { s += xs(i - 1, prev.count - L.a) - d * L.b * W[i]; m++; }
     X.push({ x0: m ? s / m : (-d * R.count * W[i]) / 2, d });
     Y.push(Y[i - 1] + R.h * h);
     // Leaning stitches tilt the row: this is what makes ripples ripple.
     const slope = Array(R.count).fill(0), cnt = Array(R.count).fill(0);
-    if (R.count === prev.count && W[i] === W[i - 1]) for (const L of R.legs) if (!L.own) { // shaping that changes the count spreads out instead
+    if (R.count === prev.count && W[i] === W[i - 1]) for (const L of R.legs) if (!L.own && !L.pl) { // shaping that changes the count spreads out instead
       const j = Math.min(R.count - 1, Math.floor(L.b)), lean = (xs(i, L.b) - xs(i - 1, prev.count - L.a)) / (R.h * h);
       slope[j] += Math.max(-1, Math.min(1, lean)); cnt[j]++;
     }
@@ -296,9 +309,9 @@ function layoutFlat(comp, part, u, border) {
     const R = comp.rows[i], prev = comp.rows[i - 1];
     for (const e of [0, R.count]) { minX = Math.min(minX, xs(i, e)); maxX = Math.max(maxX, xs(i, e)); }
     for (const L of R.legs) {
-      const b = at(i, L.b, L.t), p = i ? prev.count - L.a : 0;
-      const a = L.own || !i ? at(i, L.b, 0) : L.base === 'drop' ? at(i - 1, p, 0, w * 0.2) : at(i - 1, p, prev.tops[Math.max(0, Math.min(prev.count - 1, Math.floor(p)))] ?? 1);
-      legs.push({ base: L.base, c: L.c, row: i, a, b, n: nn, w: W[i] * L.wide });
+      const s = i && L.pl && spot(L, w), b = at(i, L.b, L.t, s ? s.top : 0), p = i ? prev.count - L.a : 0;
+      const a = L.own || !i ? at(i, L.b, 0) : s ? at(L.row, L.q, s.t * (comp.rows[L.row].tops[Math.floor(L.q)] ?? 1), s.foot) : at(i - 1, p, prev.tops[Math.max(0, Math.min(prev.count - 1, Math.floor(p)))] ?? 1);
+      legs.push({ base: L.base, c: L.c, row: i, a, b, n: nn, w: W[i] * L.wide, ...(s ? { pl: L.pl } : {}) });
     }
   }
   const strips = [];
@@ -324,7 +337,7 @@ const FAMILY = { sc: ['sc', 'inc', 'dec'], hdc: ['hdc', 'hdcinc', 'hdcdec'], dc:
 // The stitch a row is mostly made of
 export function mainStitch(row) {
   const n = {}, add = (t, m) => { const b = BUILTIN.get(t.s)?.out[0], k = !b || b === 'ch' || b === 'slst' ? null : b === 'fp' || b === 'bp' ? 'dc' : BUILTIN.has(b) ? b : 'sc'; if (k) n[k] = (n[k] || 0) + (t.n || 40) * m; };
-  for (const t of row?.seq || []) if (t.g) t.g.forEach(x => add(x, t.n || 40)); else add(t, 1);
+  const all = (list, m) => { for (const t of list) if (t.g) all(t.g, m * (t.n || 40)); else add(t, m); }; all(row?.seq || [], 1);
   return Object.entries(n).sort((a, b) => b[1] - a[1])[0]?.[0] || 'sc';
 }
 // Chains that lift you to the height of the row. They match its first stitch, not its tallest one.

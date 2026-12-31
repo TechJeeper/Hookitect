@@ -26,10 +26,15 @@ export function closePop() { if (!popEl) return; popEl.remove(); popEl = null; p
 export function pop(anchor, title, ...kids) {
   popEl?.remove(); popAnchor = anchor;
   popEl = h('div', { class: 'pop', role: 'dialog', 'aria-label': title }, h('h3', {}, title), kids); document.body.append(popEl);
-  const a = anchor.getBoundingClientRect(), b = popEl.getBoundingClientRect(), m = 10;
+  fitPop(); popEl.querySelector('button,input,select')?.focus({ preventScroll: true }); return popEl;
+}
+// Beside what opened it, and always wholly on screen. Called again when its contents change size
+export function fitPop() {
+  if (!popEl) return; const b = popEl.getBoundingClientRect(), m = 10;
+  if (!popAnchor?.isConnected) { popEl.style.top = Math.max(m, Math.min(b.top, innerHeight - b.height - m)) + 'px'; return; }
+  const a = popAnchor.getBoundingClientRect();
   popEl.style.left = Math.max(m, Math.min(innerWidth - b.width - m, a.left)) + 'px';
-  popEl.style.top = Math.max(m, a.bottom + 8 + b.height <= innerHeight - m ? a.bottom + 8 : a.top - b.height - 8 >= m ? a.top - b.height - 8 : innerHeight - b.height - m) + 'px';
-  popEl.querySelector('button,input,select')?.focus({ preventScroll: true }); return popEl;
+  popEl.style.top = Math.max(m, a.bottom + 8 + b.height <= innerHeight - m ? a.bottom + 8 : a.top - b.height - 8 >= m ? Math.min(a.top - 8, innerHeight - m) - b.height : innerHeight - b.height - m) + 'px';
 }
 addEventListener('pointerdown', e => { if (popEl && !popEl.contains(e.target)) { popAnchor = null; closePop(); } }, true);
 addEventListener('keydown', e => { if (e.key === 'Escape' && popEl) { e.stopPropagation(); closePop(); } });

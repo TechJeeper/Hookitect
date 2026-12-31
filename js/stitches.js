@@ -52,6 +52,20 @@ export const STITCHES = [
 ];
 export const BUILTIN = new Map(STITCHES.map(s => [s.id, s]));
 
+// Where a stitch goes, when that isn't the top of the next stitch. A token carries it as `p`:
+// d: rows down (1 is the row below), w: which bit of the stitch, z: 1 when it passes behind the rows between,
+// o: how many stitches back, counted from the next one, u: how many stitches of the row below it uses up.
+export const SPOTS = { fl: 'Front loop', bl: 'Back loop', fp: 'Front post', bp: 'Back post', sp: 'Chain space' };
+export const MAX_DOWN = 60;
+export const canPlace = def => !!def && def.use > 0 && def.out.length > 0;
+export function cleanPlace(p, def) {
+  if (!p || typeof p !== 'object' || !canPlace(def)) return null; const n = (v, a, b) => (Number.isInteger(v) ? Math.min(b, Math.max(a, v)) : null), o = {};
+  const d = n(p.d, 1, MAX_DOWN), back = n(p.o, 0, 99), u = n(p.u, 0, 20);
+  if (d > 1) o.d = d; if (Object.hasOwn(SPOTS, p.w)) o.w = p.w; if (d > 1 && p.z) o.z = 1; if (back) o.o = back; if (u !== null && u !== def.use) o.u = u;
+  return Object.keys(o).length ? o : null;
+}
+export const useOf1 = (t, sm) => t.p?.u ?? sm.get(t.s)?.use ?? 0;
+
 export const METHODS = {
   same: 'All in the same stitch',
   tog: 'Worked together into one',

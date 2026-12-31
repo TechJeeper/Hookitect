@@ -1,6 +1,6 @@
 // Design model, validation, and share codes. Codes come from strangers, so everything is checked.
-import { BUILTIN, METHODS, LOOKS } from './stitches.js';
-import { parseSeq, formatSeq } from './notation.js';
+import { BUILTIN, METHODS, LOOKS, stitchMap, cleanPlace } from './stitches.js';
+import { parseSeq, formatSeq, MAX_DEPTH } from './notation.js';
 
 export const PREFIX = 'HOOK1.';
 const MAX_JSON = 400_000;
@@ -31,12 +31,14 @@ export function sanitize(raw) {
   let colors = arr(o.colors, 12).map(obj).filter(c => /^#[0-9a-f]{6}$/i.test(c.hex)).map(c => ({ name: str(c.name, 24).trim() || 'Yarn', hex: c.hex.toLowerCase() }));
   if (!colors.length) colors = structuredClone(DEFAULT_COLORS);
   const known = s => typeof s === 'string' && (BUILTIN.has(s) || ids.has(s));
+  const defs = stitchMap({ custom });
   const tok = (t0, inG) => {
     const t = obj(t0);
-    if (Array.isArray(t.g)) { if (inG) return null; const g = arr(t.g, 40).map(x => tok(x, true)).filter(Boolean); return g.length ? { g, n: int(t.n, 0, 999, 1) } : null; }
+    if (Array.isArray(t.g)) { if (inG >= MAX_DEPTH) return null; const g = arr(t.g, 40).map(x => tok(x, inG + 1)).filter(Boolean); return g.length ? { g, n: int(t.n, inG ? 1 : 0, 999, 1) } : null; }
     if (!known(t.s)) return null;
     const x = { s: t.s, n: int(t.n, inG ? 1 : 0, 999, 1) };
     if (Number.isInteger(t.c) && t.c >= 0 && t.c < colors.length) x.c = t.c;
+    const p = cleanPlace(t.p, defs.get(t.s)); if (p) x.p = p;
     return x;
   };
   const parts0 = arr(o.parts, 16), parts = parts0.map(p0 => {
@@ -52,7 +54,7 @@ export function sanitize(raw) {
       rows: arr(p.rows, 200).map(r0 => {
         const r = obj(r0);
         if (r.loop) return { loop: int(r.loop, 1, 20, 1), x: int(r.x, 1, 200, 1) };
-        const seq = arr(r.seq, 60).map(t => tok(t, false)).filter(Boolean);
+        const seq = arr(r.seq, 60).map(t => tok(t, 0)).filter(Boolean);
         return { seq, c: int(r.c, 0, colors.length - 1, 0), x: int(r.x, 1, 200, 1), note: str(r.note, 200) };
       }),
     };

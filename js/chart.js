@@ -4,7 +4,12 @@ import { cornerAt, turnCh, borderOf, borderStitches } from './engine.js';
 const f = n => Math.round(n * 100) / 100;
 
 // SVG path for one leg from (x1,y1) up to (x2,y2); u = symbol size
-export function legPath(base, x1, y1, x2, y2, u) {
+// `w` marks a stitch worked in one loop or around a post
+export function legPath(base, x1, y1, x2, y2, u, w) {
+  if (w && w !== 'sp' && !(base === 'fp' || base === 'bp' || base === 'blo' || base === 'flo')) {
+    const L = Math.hypot(x2 - x1, y2 - y1) || 1, dx = (x2 - x1) / L, dy = (y2 - y1) / L, Q = (t, s) => `${f(x1 + dx * u * t - dy * s * u)} ${f(y1 + dy * u * t + dx * s * u)}`, k = w === 'fp' ? 1 : -1;
+    return legPath(base, x1, y1, x2, y2, u) + (w === 'fp' || w === 'bp' ? `M${Q(0.05, 0)}Q${Q(-0.12, 0.36 * k)} ${Q(0.24, 0.34 * k)}` : w === 'bl' ? `M${Q(0.06, -0.3)}Q${Q(-0.12, 0)} ${Q(0.06, 0.3)}` : `M${Q(-0.06, -0.3)}Q${Q(0.12, 0)} ${Q(-0.06, 0.3)}`);
+  }
   const L = Math.hypot(x2 - x1, y2 - y1) || 1, dx = (x2 - x1) / L, dy = (y2 - y1) / L, nx = -dy, ny = dx;
   const P = (t, s) => `${f(x1 + dx * L * t + nx * s * u)} ${f(y1 + dy * L * t + ny * s * u)}`;
   const stem = `M${P(0.06, 0)}L${P(0.94, 0)}`, top = `M${P(0.94, -0.3)}L${P(0.94, 0.3)}`, slash = (t, d = 0.1) => `M${P(t - d, -0.22)}L${P(t + d, 0.22)}`;
@@ -56,7 +61,7 @@ export function chartSvg(comp, part, colors, { hi = [], gauge = { st: 16, rows: 
     const font = Math.max(9, Math.max(W, y) * 0.028), digits = String(last).length * font * 0.6, gap = y / Math.max(1, last);
     const X = (i, p) => { const n = rows[i].count, x = (p - n / 2) * U; return i % 2 ? -x : x; };
     rows.forEach((r, i) => { for (const [li, l] of r.legs.entries()) { dim = later(i, li); const x2 = X(i, l.b), top = -Y[i], bot = i ? -Y[i - 1] : 8, px = l.own || !i ? x2 : -X(i - 1, l.ca ?? l.a), tx = X(i, l.cb ?? l.b);
-      push(l.c, legPath(l.base, px, bot, tx, bot + (top - bot) * l.t, U), i); }
+      const low = l.pl ? [X(l.row, l.q), -Y[l.row] + (l.pl.w === 'fp' || l.pl.w === 'bp' ? U * 0.3 : 0)] : [px, bot]; push(l.c, legPath(l.base, ...low, tx, bot + (top - bot) * l.t, U, l.pl?.w), i); }
       dim = later(i, 0); if (i) climb(r.c, i, turnCh(r), i % 2 ? r.count * U / 2 + 9 : -r.count * U / 2 - 9, -Y[i - 1], 0, -1, Y[i] - Y[i - 1]);
       if (i && shown(i, gap * 2, font)) labels += `<text x="${f((i % 2 ? 1 : -1) * (r.count * U / 2 + 24))}" y="${f(-(Y[i] + Y[i - 1]) / 2 + font * 0.35)}" text-anchor="${i % 2 ? 'start' : 'end'}">${i}</text>`; });
     const bd = borderOf(comp, part, gauge), side = 24 + digits + 8;
@@ -93,7 +98,7 @@ export function chartSvg(comp, part, colors, { hi = [], gauge = { st: 16, rows: 
   // Round pieces are drawn the way charts are printed: stitches evenly spaced, increases as a V and decreases as its opposite
     const room = Math.min(...rows.slice(1).map((_, i) => Rr[i + 1] - Rr[i])); // one spacing for the whole chart
   rows.forEach((row, i) => { const N = row.count || 1, M = rows[Math.max(0, i - 1)].count || 1;
-    for (const [li, l] of row.legs.entries()) { dim = later(i, li); const b = pt(i, (l.cb ?? l.b) / N, l.t), even = i > 1 && (!sq || !row.legs.some(x => x.multi > 2 || x.base === 'ch')), a = even && !l.own ? pt(i, (l.mid ?? (l.cb != null ? l.cb + Math.sign(l.b - l.cb) * Math.min(Math.abs(l.b - l.cb) * 1.5, (N * U * 0.4) / (6.283 * Rr[i - 1])) : l.b)) / N, 0) : l.own || !i ? pt(i, l.b / N, 0) : i === 1 && sq && part.start.type === 'ring' ? b.map(v => (v * 11) / Math.hypot(...b)) : pt(i - 1, i === 1 && part.start.type === 'ring' ? l.b / N : (l.ca ?? l.a) / M); if (!i) { a[0] *= 0.9; a[1] *= 0.9; } push(l.c, legPath(l.base, ...a, ...b, U), i); }
+    for (const [li, l] of row.legs.entries()) { dim = later(i, li); const b = pt(i, (l.cb ?? l.b) / N, l.t), even = i > 1 && (!sq || !row.legs.some(x => x.multi > 2 || x.base === 'ch')), a = even && !l.own ? pt(i, (l.mid ?? (l.cb != null ? l.cb + Math.sign(l.b - l.cb) * Math.min(Math.abs(l.b - l.cb) * 1.5, (N * U * 0.4) / (6.283 * Rr[i - 1])) : l.b)) / N, 0) : l.own || !i ? pt(i, l.b / N, 0) : i === 1 && sq && part.start.type === 'ring' ? b.map(v => (v * 11) / Math.hypot(...b)) : pt(i - 1, i === 1 && part.start.type === 'ring' ? l.b / N : (l.ca ?? l.a) / M); if (!i) { a[0] *= 0.9; a[1] *= 0.9; } if (l.pl && l.row > 0) { const f0 = pt(l.row, l.q / (rows[l.row].count || 1)); if (l.pl.d > 1 || l.pl.o || Math.hypot(f0[0] - b[0], f0[1] - b[1]) < (Rr[i] - Rr[l.row]) * 2) a.splice(0, 2, ...f0); } push(l.c, legPath(l.base, ...a, ...b, U, l.pl?.w), i); }
     dim = later(i, 0); if (i && row.count) { const [x0, y] = startOf(i), x = x0 - (joined ? U * 0.55 : 0); if (joined) { const cx = x0 + font * 0.75, len = Rr[i] - Rr[i - 1], n = turnCh(row); climb(row.c, i, n, cx, -Rr[i - 1], 0, -1, len); if (n) push(row.c, legPath('slst', cx - U * 0.8, -Rr[i] - 2, cx + U * 0.2, -Rr[i] - 2, U), i); } if (shown(i, room, font)) labels += `<text x="${f(x)}" y="${f(y + font * 0.35)}" text-anchor="middle">${i}</text>`; } });
   return wrap(-ext, -ext, ext * 2, ext * 2, font);
   function wrap(x, y, w, h, font) {

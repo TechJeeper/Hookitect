@@ -146,7 +146,7 @@ export class Stage {
     // inner surface: closes the gaps between solid stitches and is what the pointer hits
     const pos = [], vc = [], idx = [], solidIdx = [], faceRow = [], rowEnd = [];
     const open = {}; for (const l of legs) { const o = open[l.row] ||= [0, 0]; o[0]++; if (l.base === 'ch') o[1]++; } // a few chains, as at the corners of a square, don't make a row see-through
-    const airy = new Set(legs.filter(l => BASES[l.base].h > 1.5 && l.base !== 'bobble' && l.base !== 'popcorn' || l.base === 'ch' && open[l.row][1] > open[l.row][0] * 0.3).map(l => l.row));
+    const airy = new Set(legs.filter(l => BASES[l.base].h > 1.5 && !(l.pl?.d > 1) && l.base !== 'bobble' && l.base !== 'popcorn' || l.base === 'ch' && open[l.row][1] > open[l.row][0] * 0.3).map(l => l.row));
     const mainC = new Map(), tally = {}; legs.forEach(l => { const k = l.row + ':' + l.c, n = tally[k] = (tally[k] || 0) + 1; if (!mainC.has(l.row) || n > tally[l.row + ':' + mainC.get(l.row)]) mainC.set(l.row, l.c); });
     for (const s of strips) {
       const o = pos.length / 3, n = s.a.length; for (const p of s.a) pos.push(...p); for (const p of s.b) pos.push(...p);

@@ -44,6 +44,7 @@ export async function readPage(url) {
     try { r = await get(READER + url, 45000, { 'X-Return-Format': file ? 'text' : 'html' }); }
     catch (e) { throw new Error(e.name === 'AbortError' ? `That page took too long to answer. ${COPY}` : navigator.onLine === false ? 'You’re offline, so web pages can’t be read.' : `The page couldn’t be fetched. ${COPY}`); }
     if (r.status === 429) throw new Error('Too many pages were asked for just now. Wait a minute and try again.');
+    if (r.status === 401 || r.status === 403) throw new Error(`The service that reads web pages isn’t accepting requests from your connection right now. ${COPY}`);
     if (!r.ok) throw new Error(`That page couldn’t be read. Check the address. If it opens in your browser, copy the rows and paste them below instead.`);
   }
   const raw = new TextDecoder().decode(r.body);

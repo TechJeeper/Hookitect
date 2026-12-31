@@ -80,6 +80,10 @@ Charts, photos, scanned pages, locked PDFs and knitting can't be read. Follow th
 | `[5 sc, inc] *` | Work the bracket to the end of the round |
 | `bob@B` | A bobble in the second yarn color |
 
+Repeats can sit inside repeats, up to three deep: `[[sc, dc] x2, 2 sc] *`.
+
+Braces after a stitch say where it goes: `fl` or `bl` for one loop, `fp` or `bp` for around the post, `sp` for a chain space, `2down` for two rows below, `behind` to pass behind the rows between, `back2` for two stitches back, and `uses0` to add it without moving on. For example, `dc{fp 2down}`.
+
 ## Files
 
 | File | Job |

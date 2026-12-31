@@ -10,7 +10,7 @@ const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
 // Yarn models. x spans one stitch, y runs from the stitch below to the top, z faces the viewer.
 function strands(base) {
-  const H = BASES[base].h * RATIO, R = 0.15, s = [];
+  const H = (BASES[base].len || BASES[base].h) * RATIO, R = 0.15, s = [];
   const add = (pts, r = R, n = 9) => s.push({ pts: pts.map(p => V(...p)), r, n });
   const vee = (y0, y1, z = 0) => { for (const m of [-1, 1]) add([[0.05 * m, y0 - 0.12, 0], [0.13 * m, y0 + (y1 - y0) * 0.35, 0.17 + z], [0.33 * m, y0 + (y1 - y0) * 0.75, 0.15 + z], [0.4 * m, y1 + 0.02, 0]], R * 1.15); };
   const top = (y, z = 0) => add([[-0.52, y, z], [0, y - 0.06, 0.13 + z], [0.52, y, z]], R, 6);
@@ -30,6 +30,9 @@ function strands(base) {
     case 'dtr': post(H * 0.92, 3); top(H); break;
     case 'fp': post(H * 0.9, 2, 0.2); top(H); break;
     case 'bp': post(H * 0.88, 1, -0.1); top(H); break;
+    case 'drop': // as wide as the stitch it hides, and in front of it
+      for (const m of [-1, 1]) add([[0.1 * m, H * 0.02, 0], [0.27 * m, H * 0.2, 0.3], [0.3 * m, H * 0.55, 0.34], [0.32 * m, H * 0.82, 0.22], [0.36 * m, H * 0.98, 0.04]], R * 1.75, 10);
+      add([[-0.42, H * 0.42, 0.2], [0, H * 0.52, 0.6], [0.42, H * 0.62, 0.2]], R, 6); top(H); break;
     case 'bobble': bulb(5, 0.78, 1.05); top(H); break;
     case 'puff': bulb(4, 0.55, 0.9); top(H); break;
     case 'popcorn': bulb(5, 1, 0.9); add([[-0.4, H * 0.85, 0.2], [0, H * 0.92, 0.5], [0.4, H * 0.85, 0.2]], R, 6); top(H); break;
@@ -41,7 +44,7 @@ function strands(base) {
 const geoCache = new Map();
 function stitchGeometry(base, low) {
   const key = base + (low ? 'L' : ''); if (geoCache.has(key)) return geoCache.get(key);
-  const H = BASES[base].h * RATIO, pos = [], nor = [], uv = [], idx = []; let o = 0;
+  const H = (BASES[base].len || BASES[base].h) * RATIO, pos = [], nor = [], uv = [], idx = []; let o = 0;
   for (const s of strands(base)) {
     const curve = new THREE.CatmullRomCurve3(s.pts), g = new THREE.TubeGeometry(curve, low ? Math.ceil(s.n * 0.5) : s.n, s.r, low ? 4 : 6, false), len = curve.getLength();
     pos.push(...g.attributes.position.array); nor.push(...g.attributes.normal.array);
@@ -142,7 +145,8 @@ export class Stage {
     }
     // inner surface: closes the gaps between solid stitches and is what the pointer hits
     const pos = [], vc = [], idx = [], solidIdx = [], faceRow = [], rowEnd = [];
-    const airy = new Set(legs.filter(l => BASES[l.base].h > 1.5 && l.base !== 'bobble' && l.base !== 'popcorn' || l.base === 'ch').map(l => l.row));
+    const open = {}; for (const l of legs) { const o = open[l.row] ||= [0, 0]; o[0]++; if (l.base === 'ch') o[1]++; } // a few chains, as at the corners of a square, don't make a row see-through
+    const airy = new Set(legs.filter(l => BASES[l.base].h > 1.5 && l.base !== 'bobble' && l.base !== 'popcorn' || l.base === 'ch' && open[l.row][1] > open[l.row][0] * 0.3).map(l => l.row));
     const mainC = new Map(), tally = {}; legs.forEach(l => { const k = l.row + ':' + l.c, n = tally[k] = (tally[k] || 0) + 1; if (!mainC.has(l.row) || n > tally[l.row + ':' + mainC.get(l.row)]) mainC.set(l.row, l.c); });
     for (const s of strips) {
       const o = pos.length / 3, n = s.a.length; for (const p of s.a) pos.push(...p); for (const p of s.b) pos.push(...p);
@@ -231,6 +235,6 @@ export class Stage {
     return c;
   }
   // The same view as a finished picture, backdrop included
-  picture(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); paintBackdrop(x, w, h, this.bg || '#ffc933'); x.drawImage(this.snapshot(w, h), 0, 0); return c; }
+  picture(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); paintBackdrop(x, w, h, this.bg || '#d3dae2'); x.drawImage(this.snapshot(w, h), 0, 0); return c; }
   dispose() { this.ro.disconnect(); this.renderer.setAnimationLoop(null); this.parts.forEach(p => this.drop(p)); this.controls.dispose(); this.renderer.dispose(); this.renderer.forceContextLoss(); this.renderer.domElement.remove(); }
 }

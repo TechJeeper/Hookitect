@@ -11,6 +11,7 @@ import { initPwa } from './pwa.js';
 import { colorName, autoNamed } from './colors.js';
 import { cssBackdrop, paintBackdrop } from './backdrop.js';
 import { store } from './store.js';
+import { THEMES, DEFAULT, MODES, applyTheme, themeOf, modeOf, stageOf, onDevice } from './themes.js';
 import { $, h, svg, I, pop, closePop, dialog, toast, hush, tap, stepper, download, copy, slug } from './ui.js';
 
 const ui = { zoom: 1, part: 0, row: 0, fresh: true, bad: null, said: null, tab: 'Stitches', view: '3d', arrange: null, step: null, typing: null };
@@ -36,7 +37,8 @@ function compute() {
     next.set(key, e); comps.push(e.c); layouts.push(e); left = Math.max(0, left - e.c.total * (pair ? 2 : 1));
   } cache = next;
 }
-const backdrop = () => cssBackdrop(document.body, D().bg, $('#canvas').getBoundingClientRect());
+const wall = (bg = D().bg, mode) => stageOf(bg, store.prefs, mode);
+const backdrop = () => cssBackdrop(document.body, wall(), $('#canvas').getBoundingClientRect());
 function refresh({ frame = false } = {}) {
   const d = D(); ui.part = Math.min(ui.part, d.parts.length - 1); if (d.parts.length < 2) ui.arrange = null; ui.row = Math.min(Math.max(ui.row, 0), P().rows.length - 1); ui.step = null; playing = false;
   compute();
@@ -45,7 +47,7 @@ function refresh({ frame = false } = {}) {
   if (document.activeElement !== $('#title')) $('#title').value = d.title;
   $('#undo').disabled = !store.undo.length; $('#redo').disabled = !store.redo.length;
   const { w } = unitSize(d.gauge);
-  if (stage) { if (stage.box?.isEmpty()) frame = true; stage.setBackdrop(d.bg); stage.setParts(d.parts.map((p, i) => ({ key: layouts[i].key, layout: layouts[i].l, pos: p.pos, rot: p.rot, pair: p.pair, w })), d.colors.map(c => c.hex)); if (frame) { stage.userMoved = false; stage.frame(); } else if (!ui.arrange) stage.follow(); stage.arrange(ui.arrange ? ui.part : null, ui.arrange || 'translate'); }
+  if (stage) { if (stage.box?.isEmpty()) frame = true; stage.setBackdrop(wall()); stage.setParts(d.parts.map((p, i) => ({ key: layouts[i].key, layout: layouts[i].l, pos: p.pos, rot: p.rot, pair: p.pair, w })), d.colors.map(c => c.hex)); if (frame) { stage.userMoved = false; stage.frame(); } else if (!ui.arrange) stage.follow(); stage.arrange(ui.arrange ? ui.part : null, ui.arrange || 'translate'); }
   draw();
 }
 // structured data for the open design, for browser tools and reader apps
@@ -196,9 +198,9 @@ const LEAST = { ring: 2, tube: 3, chain: 1 }, before = new Map(); // what a part
 function partPop(a) {
   const i = ui.part, p = P(), set = fn => commit(d => fn(d.parts[i])), check = (label, k, note) => h('label', { class: 'line' }, h('span', {}, label, note && h('p', {}, note)), h('input', { type: 'checkbox', checked: p[k], onchange: e => set(q => { q[k] = e.target.checked; }) }));
   const sel = (label, opts, v, on) => h('div', { class: 'line' }, h('label', { for: 'pp-' + label }, label), h('select', { id: 'pp-' + label, css: { width: '165px', flex: 'none' }, onchange: e => { on(e.target.value); partPop(document.querySelector('#parts .mini')); } }, opts.map(([k, n]) => h('option', { value: k, selected: k === v }, n))));
-  const under = () => D().parts.slice(0, i).findLast(x => !x.pair) || D().parts[0], work = p.mode === 'flat' ? 'flat' : p.form === 'square' ? 'square' : 'round';
+  const under = () => D().parts.slice(0, i).findLast(x => !x.pair) || D().parts[0], work = p.mode === 'flat' ? 'flat' : p.form;
   pop(a, 'Part settings', h('input', { value: p.name, 'aria-label': 'Part name', maxlength: 40, onchange: e => set(q => { q.name = e.target.value; }) }),
-    sel('Worked', [['round', 'In rounds'], ['square', 'As a square'], ['flat', 'Back and forth']], work, v => set(q => { const key = m => `${store.id}/${i}/${m}`; before.set(key(work), { start: q.start, border: q.border, join: q.join, stuff: q.stuff }); const had = before.get(key(v)); q.mode = v === 'flat' ? 'flat' : 'round'; q.form = v === 'square' ? 'square' : 'round'; q.start = v === 'flat' ? { type: 'chain', n: 20 } : { type: 'ring', n: v === 'square' ? 12 : 6 }; if (v === 'square') q.join = 'join'; if (v !== 'flat') delete q.border; if (had) { Object.assign(q, structuredClone(had)); if (!had.border) delete q.border; } })),
+    sel('Worked', [['round', 'In rounds'], ['disc', 'As a flat circle'], ['square', 'As a square'], ['flat', 'Back and forth']], work, v => set(q => { const key = m => `${store.id}/${i}/${m}`; before.set(key(work), { start: q.start, border: q.border, join: q.join, stuff: q.stuff }); const had = before.get(key(v)); q.mode = v === 'flat' ? 'flat' : 'round'; q.form = v === 'flat' ? 'round' : v; q.start = v === 'flat' ? { type: 'chain', n: 20 } : { type: 'ring', n: v === 'square' ? 12 : 6 }; if (v === 'square') q.join = 'join'; if (v !== 'flat') delete q.border; if (had) { Object.assign(q, structuredClone(had)); if (!had.border) delete q.border; } })),
     p.mode === 'round' && sel('Starts with', [['ring', 'Magic ring'], ['tube', 'Joined chain']], p.start.type, v => set(q => { q.start = { type: v, n: v === 'ring' ? 6 : 24 }; })),
     h('div', { class: 'line' }, h('span', {}, 'Starting stitches'), stepper('Starting stitches', p.start.n, LEAST[p.start.type], 400, n => set(q => { q.start.n = n; }))),
     p.mode === 'round' && [sel('Rounds', [['spiral', 'Continuous spiral'], ['join', 'Joined each time']], p.join, v => set(q => { q.join = v; })),
@@ -371,7 +373,7 @@ function drop(x, y, pl) {
 // ---------- custom stitch maker ----------
 function makerDialog(c) {
   const isNew = !c, x = c ? structuredClone(c) : { id: '~' + Math.random().toString(36).slice(2, 7).padEnd(5, '0'), name: '', abbr: '', parts: [{ s: 'dc', n: 3 }], how: 'same', look: 'auto', text: '' };
-  const T = D().terms, rec = h('div', { class: 'recipe' }), info = h('p', {}), prev = h('div', { class: 'prev', css: { '--b': D().bg } }), err = h('p', { class: 'err', role: 'alert', hidden: true }), how = h('p', { css: { color: 'var(--dim)' } }); let mini;
+  const T = D().terms, rec = h('div', { class: 'recipe' }), info = h('p', {}), prev = h('div', { class: 'prev', css: { '--b': wall() } }), err = h('p', { class: 'err', role: 'alert', hidden: true }), how = h('p', { css: { color: 'var(--dim)' } }); let mini;
   const upd = () => {
     rec.replaceChildren(...(x.parts.length ? x.parts.map((p, i) => h('button', { class: 'chip', title: 'Click to remove one', 'aria-label': `Remove one ${nameOf(BUILTIN.get(p.s), T)}`, onclick: () => { if (--p.n < 1) x.parts.splice(i, 1); upd(); } }, icon(BUILTIN.get(p.s)), abbrOf(BUILTIN.get(p.s), T), p.n > 1 && h('em', {}, p.n))) : [h('span', { css: { color: 'var(--dim)' } }, 'Add stitches from below')]));
     err.hidden = true; if (!x.parts.length) { info.textContent = how.textContent = ''; mini?.setParts([], []); return; } const s = deriveCustom(x); info.textContent = `Uses ${s.use} ${s.use === 1 ? 'stitch' : 'stitches'}, makes ${s.out.length}.`; how.textContent = x.text ? '' : describeCustom(x, T === 'UK');
@@ -414,13 +416,13 @@ function patternDialog() {
 const shareUrl = code => `${location.origin}${location.pathname}#d=${code}`;
 async function shareCard(code) {
   const d = D(), a = analyse(d, full()), doc = makeDoc(), W = 1200, H = 630, c = h('canvas', { width: W, height: H }), x = c.getContext('2d'); await Promise.all([document.fonts.load('800 60px Gabarito'), document.fonts.load('600 26px Figtree')]);
-  paintBackdrop(x, W, H, d.bg, 380, 760); if (stage) { const pic = stage.snapshot(760, H), q = pic.getContext('2d'), fade = q.createLinearGradient(690, 0, 760, 0); fade.addColorStop(0, '#0000'); fade.addColorStop(1, '#000'); q.globalCompositeOperation = 'destination-out'; q.fillStyle = fade; q.fillRect(690, 0, 70, H); x.drawImage(pic, 0, 0); } // the floor shadow fades out behind the card
-  x.fillStyle = '#fff'; x.beginPath(); x.roundRect(740, 40, 420, H - 80, 28); x.fill(); x.fillStyle = '#2c1a30'; x.textBaseline = 'top';
+  const T = themeOf(store.prefs).light; paintBackdrop(x, W, H, wall(d.bg, 'light'), 380, 760); if (stage) { const pic = stage.snapshot(760, H), q = pic.getContext('2d'), fade = q.createLinearGradient(690, 0, 760, 0); fade.addColorStop(0, '#0000'); fade.addColorStop(1, '#000'); q.globalCompositeOperation = 'destination-out'; q.fillStyle = fade; q.fillRect(690, 0, 70, H); x.drawImage(pic, 0, 0); } // the floor shadow fades out behind the card
+  x.fillStyle = '#fff'; x.beginPath(); x.roundRect(740, 40, 420, H - 80, 28); x.fill(); x.fillStyle = T.ink; x.textBaseline = 'top';
   let y = 78; const wrap = (t, font, lh, max) => { x.font = font; let line = '', n = 0; const put = () => { x.fillText(line, 776, y); y += lh; n++; }; for (const w of t.split(' ')) { if (line && x.measureText(line + ' ' + w).width > 348) { if (n === max - 1) { line += '…'; break; } put(); line = w; } else line = line ? line + ' ' + w : w; } while (x.measureText(line).width > 348) line = line.slice(0, -2) + '…'; put(); };
   let big = 50; for (; big > 26; big -= 4) { x.font = `800 ${big}px Gabarito`; let n = 1, l = ''; for (const w of d.title.split(' ')) { if (l && x.measureText(`${l} ${w}`).width > 348) { n++; l = w; } else l = l ? `${l} ${w}` : w; if (x.measureText(w).width > 348) n = 9; } if (n <= 3) break; } wrap(d.title, `800 ${big}px Gabarito`, big + 4, 3); if (d.by) { y += 4; wrap(`by ${d.by}`, '600 24px Figtree', 34, 1); } y += 16;
-  x.fillStyle = '#6a586f'; for (const t of [doc.level, `${a.stitches.toLocaleString()} stitches`, `About ${Math.ceil(doc.metres)} m of ${YARNS[d.gauge.yarn].name.toLowerCase()} yarn`, `${d.gauge.hook} mm hook`]) wrap(t, '600 25px Figtree', 36, 1);
-  Object.keys(a.yarn).filter(k => a.yarn[k] > 0.05).slice(0, 7).forEach((k, i) => { x.beginPath(); x.arc(796 + i * 48, y + 34, 19, 0, 7); x.fillStyle = d.colors[k].hex; x.fill(); x.lineWidth = 2; x.strokeStyle = 'rgb(44 26 48/.25)'; x.stroke(); });
-  x.fillStyle = '#d3204f'; x.font = '800 34px Gabarito'; x.fillText('Hookitect', 776, H - 96);
+  x.fillStyle = T.dim; for (const t of [doc.level, `${a.stitches.toLocaleString()} stitches`, `About ${Math.ceil(doc.metres)} m of ${YARNS[d.gauge.yarn].name.toLowerCase()} yarn`, `${d.gauge.hook} mm hook`]) wrap(t, '600 25px Figtree', 36, 1);
+  Object.keys(a.yarn).filter(k => a.yarn[k] > 0.05).slice(0, 7).forEach((k, i) => { x.beginPath(); x.arc(796 + i * 48, y + 34, 19, 0, 7); x.fillStyle = d.colors[k].hex; x.fill(); x.lineWidth = 2; x.strokeStyle = 'rgb(24 30 40/.45)'; x.stroke(); });
+  x.fillStyle = T.hot; x.font = '800 34px Gabarito'; x.fillText('Hookitect', 776, H - 96);
   const png = new Uint8Array(await (await new Promise(r => c.toBlob(r, 'image/png'))).arrayBuffer());
   return new Blob([pngWithText(png, { Title: d.title, ...(d.by ? { Author: d.by } : {}), Description: d.about || 'Crochet design', Software: 'Hookitect', Hookitect: code })], { type: 'image/png' });
 }
@@ -454,11 +456,11 @@ const thumbs = new Map(); let thumbStage;
 function thumb(key, make) { // drawn once, off screen
   if (thumbs.has(key)) return thumbs.get(key); try {
     if (!thumbStage) { const el = h('div', { css: { position: 'fixed', left: '-999px', width: '300px', height: '210px' } }); document.body.append(el); thumbStage = new Stage(el); thumbStage.renderer.setAnimationLoop(null); }
-    const d = make(), m = stitchMap(d), { w } = unitSize(d.gauge); thumbStage.setBackdrop(d.bg); thumbStage.setParts(d.parts.map((p, i) => ({ key: key + i, layout: layoutPart(compilePart(p, m, 6000), p, d.gauge), pos: p.pos, rot: p.rot, pair: p.pair, w })), d.colors.map(c => c.hex)); const u = thumbStage.picture(300, 210).toDataURL('image/jpeg', 0.85); thumbs.set(key, u); return u;
+    const d = make(), m = stitchMap(d), { w } = unitSize(d.gauge); thumbStage.setBackdrop(wall(d.bg)); thumbStage.setParts(d.parts.map((p, i) => ({ key: key + i, layout: layoutPart(compilePart(p, m, 6000), p, d.gauge), pos: p.pos, rot: p.rot, pair: p.pair, w })), d.colors.map(c => c.hex)); const u = thumbStage.picture(300, 210).toDataURL('image/jpeg', 0.85); thumbs.set(key, u); return u;
   } catch { return null; }
 }
 function openDialog(show) {
-  const card = (key, title, sub, bg, make, go, del) => { const art = h('div', { class: 'art' }); jobs.push(() => { const u = thumb(key, make); if (u) art.append(h('img', { src: u, alt: '' })); }); return h('div', { class: 'edit' }, h('button', { class: 'tcard', css: { '--b': bg, width: '100%' }, onclick: () => { dlg.close(); go(); } }, art, h('div', {}, title, h('small', {}, sub))), del); };
+  const card = (key, title, sub, bg, make, go, del) => { const art = h('div', { class: 'art' }); jobs.push(() => { const u = thumb(key, make); if (u) art.append(h('img', { src: u, alt: '' })); }); return h('div', { class: 'edit' }, h('button', { class: 'tcard', css: { '--b': wall(bg), width: '100%' }, onclick: () => { dlg.close(); go(); } }, art, h('div', {}, title, h('small', {}, sub))), del); };
   const jobs = [], err = h('p', { class: 'err', role: 'alert', hidden: true }), fail = e => { err.textContent = e.message; err.hidden = false; err.scrollIntoView({ block: 'center' }); }, ta = h('textarea', { rows: 2, id: 'code-in', 'aria-label': 'Design code, link or backup code', placeholder: 'Paste a design code, share link or backup code' }), fi = h('input', { type: 'file', accept: '.png,.json,.txt,.pdf,image/png,application/json,text/plain,application/pdf', hidden: true, onchange: () => fi.files[0] && importFile(fi.files[0]).catch(fail) });
   store.keep(); const mine = store.list(), pick = () => { fi.value = ''; fi.click(); }, n = store.backup().length, day = new Date().toLocaleDateString('en-CA');
   const dlg = dialog('Designs', [h('h3', {}, 'Open a code'), h('div', { class: 'openbox' }, ta, h('div', { class: 'line wrap' }, btn('Open', () => (ta.value.trim() ? importText(ta.value).catch(fail) : (fail(Error('Paste a code or link in the box first.')), ta.focus())), 'primary'), btn('Open a file', pick), fi)), err,
@@ -473,12 +475,26 @@ function openDialog(show) {
 function detailsDialog() {
   const d = structuredClone(D()), f = (label, k, tag = 'input', extra = {}) => h('label', {}, label, h(tag, { value: d[k], oninput: e => { d[k] = e.target.value; }, ...extra }));
   const a = analyse(D(), full()), doc = makeDoc(); let bg = d.bg;
+  const own = h('input', { type: 'color', 'aria-label': 'Backdrop color', value: bg || wall('', 'light'), oninput: e => { bg = e.target.value; auto.checked = false; } }), auto = h('input', { type: 'checkbox', checked: !bg, onchange: () => { bg = auto.checked ? '' : own.value; } });
   const dlg = dialog('Details', h('div', { class: 'form' }, f('Title', 'title', 'input', { maxlength: 80 }), f('Designer', 'by', 'input', { maxlength: 60, placeholder: 'Your name, if you want it on the pattern' }), f('Description', 'about', 'textarea', { rows: 3, maxlength: 600 }), h('label', {}, 'Tags', h('input', { value: d.tags.join(', '), oninput: e => { d.tags = e.target.value.split(',').map(t => t.trim()).filter(Boolean); } }), h('small', {}, 'Up to 8, separated by commas')),
-    h('label', {}, 'Backdrop', h('input', { type: 'color', value: bg, oninput: e => { bg = e.target.value; } })), h('div', {}, h('b', {}, 'At a glance'), h('p', { css: { margin: '4px 0' } }, `${doc.level}. ${a.stitches.toLocaleString()} stitches, about ${Math.ceil(doc.metres)} m of yarn. ${D().parts.map((p, i) => `${p.name}: ${doc.sizes[i]}`).join('. ')}.`))),
+    h('div', {}, h('b', {}, 'Backdrop'), h('div', { class: 'line' }, own, h('label', { class: 'line' }, auto, 'Match the theme'))), h('div', {}, h('b', {}, 'At a glance'), h('p', { css: { margin: '4px 0' } }, `${doc.level}. ${a.stitches.toLocaleString()} stitches, about ${Math.ceil(doc.metres)} m of yarn. ${D().parts.map((p, i) => `${p.name}: ${doc.sizes[i]}`).join('. ')}.`))),
     [btn('Save details', () => { dlg.close(); commit(x => { x.title = d.title; x.by = d.by; x.about = d.about; x.tags = d.tags; x.bg = bg; }); }, 'primary')], { w: 560 });
 }
 
+// ---------- settings ----------
+function look(k, v) { store.setPref(k, v); applyTheme(store.prefs); thumbs.clear(); refresh(); }
+function settingsDialog() {
+  const tick = () => { const s = svg(I.check); s.setAttribute('class', 'tick'); return s; }, now = store.prefs.look || 'auto', themes = h('div', { class: 'themes' });
+  const minis = () => { const m = modeOf(store.prefs); themes.replaceChildren(...[...THEMES].sort((a, b) => (b.id === DEFAULT) - (a.id === DEFAULT)).map(t => h('label', { class: 'theme' }, h('input', { type: 'radio', name: 'theme', value: t.id, checked: t === themeOf(store.prefs), onchange: () => look('theme', t.id) }),
+    h('span', { class: 'mini-app', 'aria-hidden': 'true', css: Object.fromEntries(['card', 'stage', 'hot', 'dim', 'btn'].map(k => ['--a-' + k, t[m][k]])) }, h('i'), h('u'), h('i')), h('span', { class: 'nm' }, h('span', {}, t.name + ' ', t.id === DEFAULT && h('small', {}, 'Default')), tick())))); };
+  minis(); onLook = minis;
+  dialog('Settings', [h('fieldset', { class: 'set' }, h('legend', {}, 'Light or dark'), h('div', { class: 'modes' }, MODES.map(([id, name]) => h('label', {}, h('input', { type: 'radio', name: 'look', value: id, checked: now === id, onchange: () => { look('look', id); minis(); } }), tick(), name)))),
+    h('fieldset', { class: 'set' }, h('legend', {}, 'Theme'), themes), h('p', { class: 'sub', css: { margin: 0 } }, 'Saved on this device. Designs with a backdrop color of their own keep it. You can change that under Details.')], null, { w: 700, onclose: () => { onLook = null; } });
+}
+let onLook = null; onDevice(() => { applyTheme(store.prefs); if (store.d) { thumbs.clear(); refresh(); } onLook?.(); });
+
 // ---------- start ----------
+applyTheme(store.prefs); $('#b-settings').append(svg(I.cog)); $('#b-settings').onclick = settingsDialog;
 $('#undo').append(svg(I.undo)); $('#redo').append(svg(I.redo));
 $('#undo').onclick = () => store.step('undo', 'redo') && (hush(), refresh()); $('#redo').onclick = () => store.step('redo', 'undo') && (hush(), refresh());
 $('#title').onchange = e => commit(d => { d.title = e.target.value; });

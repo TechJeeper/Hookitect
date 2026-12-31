@@ -8,6 +8,7 @@
 import { BUILTIN, STITCHES, YARNS, stitchMap } from './stitches.js';
 import { sanitize, newPart } from './codec.js';
 import { compilePart, layoutPart, shapeRow, tally } from './engine.js';
+import { readSides } from './sides.js';
 
 // ---------- tidy text ----------
 const FRACTION = { '½': '.5', '¼': '.25', '¾': '.75', '⅓': '.33', '⅔': '.67', '⅛': '.125' };
@@ -36,6 +37,7 @@ function labelOf(line) {
   return null;
 }
 
+const BARE = new RegExp(`^${LABEL_WORD}\\s*\\d{1,3}(?:\\s*(?:-|to|and|&)\\s*\\d{1,3})?\\s*:?$`, 'i'); // "Round 4" on its own is a heading, even at the top of a page
 // Headers and footers that repeat on every page would otherwise cut rows in half
 function toLines(text) {
   const pages = tidy(text).split('\f').map(p => p.split('\n').map(l => l.trim())), seen = new Map(), key = l => l.toLowerCase().replace(/\d+/g, '#');
@@ -49,7 +51,7 @@ function toLines(text) {
       if (/^\W*\d{1,3}\W*$/.test(l) && edge.has(i)) return;
       const lab = labelOf(l), row = lab && STITCHY.test(lab.rest);
       if (!row && junk(l) && (l.length < 170 || seen.get(key(l)) > 1)) return;
-      if (!row && pages.length > 1 && edge.has(i) && seen.get(key(l)) > 1 && l.length < 110 && !/^(?:fasten|sew|weave|cut|stuff)/i.test(l)) return;
+      if (!row && !BARE.test(l) && !/^\W*\d* ?(?:sc|hdc|dc|htr|tr)\b *,.*\b\d* ?(?:sc|hdc|dc|htr|tr)\b.*\(\d+/i.test(l) && pages.length > 1 && edge.has(i) && seen.get(key(l)) > 1 && l.length < 110 && !/^(?:fasten|sew|weave|cut|stuff)/i.test(l)) return;
       // rows that run on in one line: "(6) 2. Work 2 sc in each st. (12) 3. Work ..."
       let s = l.replace(new RegExp(`([.):;\\]]|\\bturn|\\bagain)\\s+(?=(?:\\d{1,3}(?:st|nd|rd|th)(?:\\s*(?:to|and|-)\\s*\\d+(?:st|nd|rd|th))?|next(?: \\d+)?) ${LABEL_WORD}${DIR}\\s*:|(?:${LABEL_WORD}|R)\\s?\\d{1,3}(?:\\s*-\\s*(?:${LABEL_WORD}|R)?\\s?\\d{1,3})?${DIR}\\s*:)`, 'gi'), '$1\n');
       s = s.replace(/((?:\(\d+(?: sts?)?\)|[.):])\s?)\s+(?=\d{1,3}(?:\.\)?|\))\s*(?:-\s*\d{1,3}\.?\)?\s*)?(?:"|\*|\(|(?:start|begin|make|work|crochet|change|sc|dc|ch|mr|mg|with|repeat|\d+ ?(?:sc|dc|ch|hdc))\b))/gi, '$1\n');
@@ -394,12 +396,13 @@ const mainOf = toks => { const n = {}, add = (t, k) => { if (t.g) return t.g.for
 const clone = t => structuredClone(t);
 
 // ---------- the whole pattern ----------
-const STOP = /^\W*(?:abbreviations?|materials?|materialer|instructions?|patterns?|pattern info.*|gauges?|tension|sizes?|finished size|finishing|assembly|assembling.*|notes?|tips?|info.*|important.*|skill.*|page|questions.*|special (?:stitch|tech).*|yarn.*|hooks?|colou?rs?(?: used)?|measurements?|shaping|shape\b.*|you (?:will )?need.*|enjoy.*|video.*|how to.*|step.*|chart.*|key|diagram.*|say goodbye.*|happy.*|buy.*|hashtags.*|crochet|easy|beginner|intermediate|adult.*only|next|and|of|terms.*|tools.*|general.*|about.*|description.*|.*skill level.*|(?:crochet |worked )?in (?:the )?(?:rows|rounds?)\b.*|crochet in .*|(?:bernat|lily|red heart|caron|patons)\b.*|(?:photo |video )?tutorial.*|version .*|guide|pattern\W.*|round \d+|row \d+|(?:next|last|first) (?:row|round|rnd).*|shop kit.*|.*\d+ balls?\b.*|.*\b(?:ombres?|solids)\b.*|[a-z]{2,4}\d{3,}.*|\w+: .*|make a magic ring.*|work .*|please note.*|stitch markers?|sku.*|cont .*|proceed.*|sizes?\/.*|x®.*|main|scheme \d+.*|usage|important.*|ombres.*|rs of.*|set up .*|\d+\w\w rows?.*|from .*|continue.*|.*pattern)\W*$/i;
-const NOTPART = /^(?:fasten|sew|weave|cut|stuff|fold|join|repeat|rep|turn|continue|cont|work|place|insert|attach|pull|with (?:rs|ws|right|wrong)|note|see|begin|start|leave|add|fill|change|do not|don't|now|finish|break|using|finally|use|make sure|for |the |this |you |if |when |place|remember|these|all sizes|both sizes|size |sizes |with |skip |miss |row |repeat|work |once |after |on |to |at |in |from |approx)/i;
+const STOP = /^\W*(?:abbreviations?|materials?|materialer|instructions?|patterns?|pattern info.*|gauges?|tension|sizes?|finished size|finishing|assembly|assembling.*|notes?|tips?|info.*|important.*|skill.*|page|questions.*|special (?:stitch|tech).*|yarn.*|hooks?|colou?rs?(?: used)?|measurements?|shaping|shape\b.*|you (?:will )?need.*|enjoy.*|video.*|how to.*|step.*|chart.*|key|diagram.*|say goodbye.*|happy.*|buy.*|hashtags.*|crochet|easy|beginner|intermediate|adult.*only|next|and|of|terms.*|tools.*|general.*|about.*|description.*|.*skill level.*|(?:crochet |worked )?in (?:the )?(?:rows|rounds?)\b.*|crochet in .*|(?:bernat|lily|red heart|caron|patons)\b.*|(?:photo |video )?tutorial.*|version .*|guide|pattern\W.*|round \d+|row \d+|(?:next|last|first) (?:row|round|rnd).*|shop kit.*|.*\d+ balls?\b.*|.*\b(?:ombres?|solids)\b.*|[a-z]{2,4}\d{3,}.*|\w+: .*|make a magic ring.*|work .*|please note.*|stitch markers?|sku.*|cont .*|proceed.*|sizes?\/.*|x®.*|main|(?:\w+ ){0,3}notes?|tapestry needle.*|.*(?:back|front) loops? only.*|scheme \d+.*|usage|important.*|ombres.*|rs of.*|set up .*|\d+\w\w rows?.*|from .*|continue.*|.*pattern)\W*$/i;
+const NOTPART = /^(?:fasten|sew|weave|cut|stuff|fold|join|repeat|rep|turn|continue|cont|work|place|insert|attach|pull|with (?:rs|ws|right|wrong)|note|see|begin|start|leave|add|fill|change|do not|don't|now|finish|break|using|finally|use|make sure|for |the |this |you |if |when |place|remember|these|all sizes|both sizes|size |sizes |with |skip |miss |row |repeat|work |once |after |on |to |at |in |from |approx|alternat)/i;
 const MAKE = /\(?\s*-?\s*(?:make|crochet|x|work)\s*:?\s*(\d+|two|three|four|five|six|both)\b(?:\s*(?:pcs|pieces|of (?:these|them)))?\s*\)?|\(?\b(\d+)\s*(?:x|pcs|pieces?|details?|times)\b\s*\)?/i;
 function heading(line) {
   const l = line.replace(/^[*•\s]+/, ''); if (l.length > 74 || l.length < 2 || !/^[A-Z0-9"'(]/.test(l) || labelOf(l) && STITCHY.test(labelOf(l).rest)) return null;
   const bare = l.replace(/\(.*?\)/g, ' ').replace(MAKE, ' ').replace(/[,:-]?\s*\b(?:in|with|using)?\s*(?:colou?r|col\.?)\s*(?:no\.?\s*)?[a-z0-9]{1,3}\b.*$/i, ' ').replace(/\s*[,-]?\s*\bin \d+\b.*$/i, '').replace(/[:*•]+\s*$/, '').replace(/\s+-\s*$/, '').replace(/^\d+[.)]+\s*/, '').replace(/\s+/g, ' ').trim(), words = bare.split(' ').length;
+  if (/\b(?:and|or|of|the|a|an|with|to|for|in|from|your)$/i.test(bare)) return null; // half a sentence
   if (!/[a-z]{3}/i.test(bare) || /^[^a-z0-9"'(]/i.test(bare) || words > 7 || NOTPART.test(l) || /[.!?]$/.test(bare) && words > 3 || /^\d+[ .]/.test(bare) || /=|\bcm\b|\bmm\b|\d"/.test(l)) return null;
   if (/\b(?:sc|dc|hdc|htr|sts|ch|inc|dec|rnd|rnds|hook|yarn|page|cont|continued|\w+\d?tog|rep|repeat|times|pdf|skeins?|total|terms|downloads?|printable|newsletter|video|scissors|yardage|stitch or stitches)\b/i.test(bare)) return null;
   const caps = l === l.toUpperCase(), marked = /:\s*(?:-?\s*make.*)?$/i.test(l) || MAKE.test(l) || caps; if (!marked && (words > 5 || /[,;]/.test(bare) || !/^[A-Z]/.test(l))) return null;
@@ -411,6 +414,8 @@ const TAIL = /^\W*(?:stuff|fasten|fold|sew\b|attach|cut\b|insert|leave|weave|pm\
 const REPEAT = new RegExp(`\\brep(?:eat)?\\.?\\s+(?:the\\s+)?(?:last\\s+(\\d+|two|three|four)?\\s*${LABEL_WORD}|(?:${LABEL_WORD}\\s*(\\d+)(?:\\s*(?:-|to|and|&)\\s*(\\d+))?|(\\d+)(?:st|nd|rd|th)(?:\\s*(?:-|to|and)\\s*(\\d+)(?:st|nd|rd|th))?\\s*${LABEL_WORD}))\\s*([^.;:]*)`, 'i');
 const COLOR = [/\b(?:change|switch|continue|cont)(?: yarn| colou?r)? (?:to|with|in) (?:colou?r |col\.? |yarn )?(?:no\.? ?|#)?([a-z]+|\d+)\b/i, /\b(?:with|using|join|in) (?:colou?r |col\.? |yarn )(?:no\.? ?|#)?([a-z]|\d+|[a-z]{3,12})\b/i, /\b(?:with|using|join|in|begin in|start in) (MC|CC|[A-H]|\d{2,4})\b(?! ?(?:mm|cm|rows|sts?|times|sc|dc|hdc))/];
 const colorIn = t => { for (const re of COLOR) { const m = re.exec(t); if (m && !/^(?:the|work|same|next|a|yarn|new|sl|sc|for|rs|ws|which|each|back|to|with)$/i.test(m[1])) return m[1].length < 3 ? m[1].toUpperCase() : m[1].toLowerCase(); } return null; };
+// A color named in a sentence, such as "change to navy" or "using C2,"
+const sentenceColor = t => { const m = /\b(?:change|switch|swap)(?: back)? to (?:the )?(C\d|[a-z]+)\b/i.exec(t) || /\b(?:using|with|in) (C\d|[a-z]+)(?= yarn|,)/i.exec(t); const c = m && (/^C\d$/i.test(m[1]) ? m[1].toUpperCase() : m[1].toLowerCase()); return c && (/^C\d$/.test(c) || Object.hasOwn(HUES, c)) ? c : null; };
 const HUES = { white: '#ffffff', cream: '#fff4e0', ecru: '#f6e8cf', beige: '#d9c2a0', brown: '#8a5a3b', black: '#1c1a1e', grey: '#8d8a92', gray: '#8d8a92', red: '#cf2027', coral: '#ff7a59', orange: '#f58220', peach: '#ffc3a0', yellow: '#ffd43b', gold: '#e0a526', lime: '#b8d04a', mint: '#a8e0c0', green: '#3b9c45', teal: '#167c80', aqua: '#7fd4d9', turquoise: '#35c2c4', blue: '#2f78d0', navy: '#1d2b55', lilac: '#c8a9e0', lavender: '#c3b1e8', purple: '#7d45a8', pink: '#f59ab5', rose: '#e8517f', magenta: '#d42a8c' };
 const SPARE = ['#e23d36', '#fff1da', '#5f8f4e', '#2f78d0', '#ffb11b', '#7d45a8', '#35c2c4', '#8a5a3b', '#f59ab5', '#1d2b55', '#a8e0c0', '#4a4750'];
 
@@ -430,11 +435,16 @@ function readGauge(all, terms) {
 // Returns { title, terms, gauge, saidGauge, sizes, sizeNames, size, parts, custom, colors, counts }
 export function readPattern(text, { size = 0, name = '' } = {}) {
   const lines = toLines(text), all = lines.join('\n'), k = countSizes(all), names = sizeNames(lines, k); size = Math.min(size, k - 1);
-  const terms = !/\bsc\b|single crochet|sc2tog/i.test(all) && (/\bhtr\b|half treble|\bUK\b|\btension\b|\bdc2tog\b|\bdc 2 tog|(?:ring|mr) with \d+ dc|\b6 dc\b/i.test(all)) && /\bdc\b|double crochet/i.test(all) ? 'UK' : 'US';
+  // says so itself, and mostly uses dc: a US pattern can mention UK terms in a conversion table
+  const uses = re => (all.match(re) || []).length, told = /\b(?:uses?|using|written in|all in) (?:british|uk) (?:crochet )?(?:terms|terminology)/i.test(all) && uses(/(?:\b|\d)sc\b/gi) * 4 < uses(/(?:\b|\d)dc\b/gi);
+  const terms = told || !/\bsc\b|single crochet|sc2tog/i.test(all) && (/\bhtr\b|half treble|\bUK\b|\btension\b|\bdc2tog\b|\bdc 2 tog|(?:ring|mr) with \d+ dc|\b6 dc\b/i.test(all)) && /\bdc\b|double crochet/i.test(all) ? 'UK' : 'US';
   const { gauge, said: saidGauge } = readGauge(all, terms), made = new Made(), parts = [], palette = [];
   let part = null, cur = null, preface = [], title = null, block = null, off = false, blanks = 0;
   const color = key => { if (!key) return null; let i = palette.indexOf(key); if (i < 0) { if (palette.length >= 12) return 11; palette.push(key); i = palette.length - 1; } return i; };
   const begin = (h, auto) => { part = { name: h?.name || `Part ${parts.length + 1}`, make: h?.make || 1, auto: !h, rows: [], preface: preface.join(' ') }; parts.push(part); if (auto) part.auto = true; };
+  // a square written one side at a time is read as a whole, and its lines are left out of what follows
+  const sq = readSides(lines, terms, { canon, parse: t => parseRow(stars(t), made).toks, same: g => made.same(g), def: s => stitchMap({ custom: made.list }).get(s), color: t => colorIn(t) || sentenceColor(t) });
+  if (sq) for (const [a, b] of sq.used) lines.fill('', a, b + 1);
   let lastHead = null, since = 99;
   for (const raw of lines) {
     if (!raw) { blanks++; continue; }
@@ -460,15 +470,30 @@ export function readPattern(text, { size = 0, name = '' } = {}) {
     if (off) continue;
     const h = heading(line);
     const done = cur && takeCount(cur.text).n !== null && /[.)\]]\s*$/.test(cur.text);
-    if (h && (!cur || done || h.marked || /[.)]\s*$/.test(cur.text) && blanks)) { if (!title && !h.stop && !parts.length) title = h.name; if (!(h.stop && lastHead && !lastHead.stop && !lastHead.used)) lastHead = h; cur = null; preface = [line]; blanks = 0; continue; }
+    if (h && (!cur || done || h.marked || /[.)]\s*$/.test(cur.text) && blanks)) { if (!title && !h.stop && !parts.length && !/\b(?:stuff|designs?|studios?|creations|crafts?)$/i.test(h.name)) title = h.name; if (!(h.stop && lastHead && !lastHead.stop && !lastHead.used)) lastHead = h; cur = null; preface = [line]; blanks = 0; continue; }
     if (cur && cur.text.length < 1400 && !(done && /^[A-Z•]/.test(line))) { cur.text += (/[a-z]-$/.test(cur.text) ? '' : ' ') + line; } else { if (cur) { cur.tail = `${cur.tail || ''} ${line}`; } preface.push(line); if (preface.length > 14) preface.shift(); if (cur && blanks) cur = null; }
     blanks = 0;
   }
   // ---------- work out each part ----------
-  const out = [], skipped = [];
+  // Rounds from a ring make a toy or a hat, but in a blanket they make a square or a flat circle
+  const flatWork = /blanket|afghan|\bthrow\b|granny|motif|\bsquares?\b|doil(?:y|ies)|coaster|mandala|hexagon|potholder|dishcloth|washcloth|\brug\b|placemat|table ?runner|bedspread|coverlet/i;
+  const about = `${name} ${title || ''} ${lines.filter(Boolean).slice(0, 12).join(' ')}`;
+  const flatDoc = flatWork.test(about) || ((all.match(new RegExp(flatWork.source, 'gi')) || []).length > 3 && !/amigurumi|\bstuff(?:ing|ed)?\b|fiberfill|safety eyes/i.test(all));
+  const lies = (res, was) => {
+    if (res.form === 'square' && res.rows.slice(1).every(r => r.status === 'ok')) return 'square';
+    const rows = compilePart({ ...newPart({ start: res.start }), rows: res.rows }, stitchMap({ custom: made.list }), 9000).rows.slice(1), sure = res.rows.flatMap(r => (r.loop ? [] : Array(r.x).fill(r.status !== 'guess'))), n = rows.length;
+    const corners = r => { const t = tally(r).gaps, g = Math.max(0, ...t), m = Math.max(0, ...r.legs.map(l => l.multi || 0)); return (g > 1 && t.filter(x => x === g).length === 4) || (m > 2 && r.legs.filter(l => l.multi === m).length === 4); };
+    const seen = rows.filter((r, i) => sure[i] !== false), four = seen.filter(corners).length, grows = rows.filter((r, i) => !i || r.count > rows[i - 1].count).length;
+    if (n > 1 && four >= 2 && four >= seen.length * 0.6 && grows >= n * 0.7) return 'square';
+    const cornered = res.rows.filter(r => !r.loop && /\bcorners?\b/i.test(r.src || '')).length; // corners in words, even where the stitches weren't understood
+    if (n > 2 && /square/i.test(`${was} ${about}`) && cornered >= Math.max(2, res.rows.length * 0.3) && /\bcorners?\b/i.test(res.rows.filter(r => !r.loop).slice(-2).map(r => r.src).join(' ')) && rows.at(-1).count >= 12) return 'square';
+    const solid = /\b(?:head|body|bod(?:y|ies)|legs?|arms?|ears?|tail|nose|muzzle|snout|feet|foot|hands?|paws?|beak|hat|beanie|sleeves?|sock|horns?|hair|ball|pillow|cushion|bag|basket|sweater|cap|crown|sides?)\b/i.test(was);
+    return !solid && !res.stuff && (flatWork.test(was) || /\b(?:flower|petals?|leaf|leaves|circle|applique|octagon|sun|star|heart)\b/i.test(was) || flatDoc) && (n < 4 || (grows >= n * 0.5 && rows.at(-1).count >= 0.6 * Math.max(...rows.map(r => r.count)))) ? 'disc' : 'round';
+  };
+  const out = [], skipped = [], borders = [];
   for (const p of parts) {
     let res = { name: (/[a-z]/.test(p.name) ? p.name : p.name.toLowerCase().replace(/[a-z]/, m => m.toUpperCase())).slice(0, 40), make: p.make, mode: 'round', form: 'round', start: null, join: false, stuff: /stuff|fill|filling/i.test(p.rows.map(r => r.text + (r.tail || '')).join(' ')), rows: [], notes: [] };
-    let avail = null, c = color(colorIn(p.preface)) ?? null, gap = 1, flatVotes = 0, turns = 0, pending = null, lastReps = 0, before = null; const byNo = new Map();
+    let avail = null, c = color(colorIn(p.preface) || sentenceColor(p.preface)) ?? null, gap = 1, flatVotes = 0, turns = 0, pending = null, lastReps = 0, before = null; const byNo = new Map();
     const pre = canon(pickSize(p.preface, k, size, null), terms), chain = t => { const m = [...t.matchAll(/\bch (\d+)\b|\bcast on (\d+)/g)].at(-1) || [...t.matchAll(/\b(\d+) ch\b/g)].at(-1); return m ? +(m[1] ?? m[2]) : 0; };
     pending = chain(pre); let closed = /join[^.]*(?:ring|round|circle|first ch|slst)|form (?:a )?(?:ring|circle)/.test(pre) && pending > 5;
     let raw = null; const add = (row, src, status, why) => { res.rows.push(Object.assign(row, { raw: row.raw ?? raw, src, status, why })); };
@@ -479,7 +504,9 @@ export function readPattern(text, { size = 0, name = '' } = {}) {
       const lost = !res.start || !res.rows.length || (!res.rows.some(r => r.status === 'ok') && (res.start.n <= 2 || res.rows.every(r => r.status === 'guess')));
       if (lost) { if (p.head && !skipped.includes(res.name)) skipped.push(res.name); return; }
       if (res.mode === 'round' && res.start.type === 'ring' && res.rows.length === 1 && res.rows[0].status === 'guess') return;
-      if (res.form === 'square' && !res.rows.slice(1).every(r => r.status === 'ok')) res.form = 'round';
+      // a border goes round a finished piece, which can't be drawn on its own
+      if (res.mode === 'round' && /^(?:\w+ ){0,2}(?:border|edging)s?\b/i.test(res.name) || /\b(?:across|along|around) (?:each|every|all) (?:the )?squares?\b|\b(?:around|round) the (?:whole |entire |outside of the )?(?:blanket|afghan)\b/i.test(res.rows[0]?.src || '')) { if (!skipped.includes(res.name)) skipped.push(res.name); borders.push(res); return; }
+      if (res.mode === 'round' && (res.start.type === 'ring' || res.start.n <= 12)) res.form = lies(res, whole);
       if (res.mode === 'flat' && flatVotes < 0 && !turns) res.mode = 'round', res.start.type = 'tube';
       // sections of one piece that follow on, such as "Shape top", are kept as their own part
       out.push(res);
@@ -505,7 +532,7 @@ export function readPattern(text, { size = 0, name = '' } = {}) {
     };
     const flatRows = () => { const o = []; for (const r of res.rows) if (r.loop) { const src = o.slice(-r.loop); for (let k = 0; k < r.x; k++) o.push(...src); } else for (let k = 0; k < r.x; k++) o.push(r); return o; };
     for (const r of steps) {
-      raw = null; const src = r.t0.trim().replace(/([a-z\d)\]}*"])\s+(?=(?:The|Fill|Add|Insert|Stuff|Sew|Cut|Fold|Fasten|Place|Attach|Embroider|Now|Put|See|Weave|Break|Flatten|UK (?=[A-Z])) )/g, '$1. '), label = r.label, cc = colorIn(src); if (cc) c = color(cc); let times = r.next ?? r.b - r.a + 1;
+      raw = null; const src = r.t0.trim().replace(/([a-z\d)\]}*"])\s+(?=(?:The|Fill|Add|Insert|Stuff|Sew|Cut|Fold|Fasten|Place|Attach|Embroider|Now|Put|See|Weave|Break|Flatten|UK (?=[A-Z])) )/g, '$1. '), label = r.label, cc = colorIn(src) || sentenceColor(src); if (cc) c = color(cc); let times = r.next ?? r.b - r.a + 1;
       const took = takeCount(src); let stated = took.n, main = took.before, tail = `${took.after} ${r.tail || ''}`;
       const atEnd = stated !== null && times > 1 && /\b(\d+) [a-z]+\.? (?:at|by) (?:the )?end\b|\bat (?:the )?end of\b[^.]*\d/i.test(src) ? stated : null; if (atEnd !== null) stated = null;
       if (/\bturn\b/i.test(r.text)) turns++; if (r.flat === true) flatVotes++; if (r.flat === false) flatVotes--;
@@ -599,6 +626,11 @@ export function readPattern(text, { size = 0, name = '' } = {}) {
         const m = toks.length ? mainOf(toks) : 'sc', goal = stated ?? avail; best = { toks: shapeRow(avail, goal - avail, m) }; best.w = work(best.toks, avail, made.list); status = 'guess';
         why = stated === null ? 'Couldn’t read this one, so it’s a plain row for now.' : best.w.sts === stated ? `Couldn’t read this one, so it’s a plain row that makes ${stated} stitches.` : `Couldn’t read this one. The pattern says ${stated} stitches.`;
       }
+      // a flat piece never divides, so a jump in the count is a round that wasn't understood: get to the count and carry on
+      if (status === 'guess' && stated > avail && best.w.sts !== stated && !opening && res.mode === 'round' && res.start.type === 'ring' && !res.stuff && flatDoc && stated <= avail * 9) {
+        const m = toks.length ? mainOf(toks) : 'sc', k = Math.floor(stated / avail), more = stated - k * avail, one = made.many(m, k), two = more ? made.many(m, k + 1) : one, put = (s, n) => (n > 0 ? [{ s, n }] : []);
+        if (one && two) { const every = more ? Math.floor(avail / more) : 0, q = more ? [{ g: [...put(one, every - 1), { s: two, n: 1 }], n: more }, ...put(one, avail - every * more)] : [{ s: one, n: 0 }], w = work(q, avail, made.list); if (w.ok && w.sts === stated) { best = { toks: q, w }; why = `Couldn’t read this one, so it’s a plain round that makes ${stated} stitches.`; } }
+      }
       // the count can't get there from the row before, as when a body divides into legs: carry on as a new part
       if (status === 'guess' && stated > 2 && best.w.sts !== stated && !opening && (res.rows.length > 1 || pieces === 1)) {
         const plain = [{ s: toks.length ? mainOf(toks) : 'sc', n: 0 }]; let n = stated, q = plain;
@@ -629,6 +661,8 @@ export function readPattern(text, { size = 0, name = '' } = {}) {
     }
     keep();
   }
+  if (!out.length && !sq) out.push(...borders); // the border is all there is
+  if (sq) { const name = /\b(?:the )?((?:first |granny |basic )?squares?)\b/i.test(all) ? 'Square' : 'Motif'; out.unshift({ name, make: 1, mode: 'round', form: 'square', start: { type: 'ring', n: 4 * sizeOf(sq.rows[0].seq, stitchMap({ custom: made.list })).use }, join: true, stuff: false, notes: [], rows: sq.rows.map(r => ({ seq: r.seq, x: 1, c: color(r.color) ?? 0, label: `Round ${r.n}`, src: r.text.replace(/\s*¶\s*/g, ' ').trim(), status: r.status, why: r.why, sts: r.sts })) }); }
   const layered = (all.match(/\bdc ?\((?:f|b|v)\)/gi) || []).length > 20; if (layered) out.length = 0;
   const firstNo = Math.min(...parts.flatMap(p => p.rows.map(r => r.a || 999))), midway = firstNo > 4 && firstNo < 999 ? firstNo : 0; if (midway) out.length = 0;
   const counts = { ok: 0, check: 0, guess: 0 }; out.forEach(p => p.rows.forEach(r => r.copy || counts[r.status]++));
@@ -636,6 +670,8 @@ export function readPattern(text, { size = 0, name = '' } = {}) {
   return { title: (title || name || 'Imported pattern').slice(0, 80), terms, gauge, saidGauge, sizes: k, sizeNames: names, size, layers: layered, from: midway || parts.length ? midway : (n => (n.length > 2 && Math.min(...n) > 2 ? Math.min(...n) : 0))(lines.map(labelOf).filter(l => l && l.a > 0).map(l => l.a)), knit: (all.match(/(?<![[(])\b(?:[KP]\d+|kfb|k2tog|ssk|knit(?:ting)?|purl|p2tog)\b/gi) || []).length > 7, chart: /\b(?:see|follow\w*|read\w*|work\w*|from|on|in|of) (?:the )?(?:\w+ )?charts?\b|corner.to.corner|\bc2c\b|\bfilet\b/i.test(all), parts: out, skipped: skipped.filter(n => !out.some(p => p.name === n)), custom: made.list, colors: colors.length ? colors : [{ name: 'Yarn', hex: SPARE[0] }], counts };
 }
 function paint(key, i, all) {
+  // C1, C2 and C3 are shades of one color when the pattern says so
+  const shade = /^C(\d)$/.exec(key), of = shade && /\bshades? of (?:the )?([a-z]+)\b/gi; if (of) { let m, hue = null; while (!hue && (m = of.exec(all))) if (Object.hasOwn(HUES, m[1].toLowerCase())) hue = m[1].toLowerCase(); if (hue) { const n = (+shade[1] - 1) % 3, to = ['#ffffff', '', '#000000'][n], h = HUES[hue], mix = to ? '#' + [1, 3, 5].map(k => Math.round(parseInt(h.slice(k, k + 2), 16) * 0.72 + parseInt(to.slice(k, k + 2), 16) * 0.28).toString(16).padStart(2, '0')).join('') : h; return { name: `${hue[0].toUpperCase()}${hue.slice(1)} (${key})`, hex: mix }; } return { name: `Color ${key}`, hex: SPARE[(i + 3) % SPARE.length] }; }
   const near = /^(?:MC|CC|[A-H])$/.test(key) ? new RegExp(`(?:Contrast |Main Color |colou?r )?\\(?\\b${key}\\)?\\s*[:=)-]?\\s*\\(?([A-Z][A-Za-z' ]{2,22})`).exec(all)?.[1] : /^\d+$/.test(key) ? new RegExp(`(?:colou?r |no\\.? ?)?${key}[ ,:-]+([A-Za-z][A-Za-z ]{2,20})|([A-Za-z][A-Za-z ]{2,20})[ (,-]+${key}\\b`, 'i').exec(all)?.slice(1).find(Boolean) : key;
   const hue = near && Object.keys(HUES).find(h => near.toLowerCase().includes(h)); return { name: (hue ? `${/^[A-Z]/.test(key) || /^\d/.test(key) ? `${hue[0].toUpperCase()}${hue.slice(1)} (${key})` : hue[0].toUpperCase() + hue.slice(1)}` : `Color ${key}`).slice(0, 24), hex: hue ? HUES[hue] : SPARE[i % SPARE.length] };
 }

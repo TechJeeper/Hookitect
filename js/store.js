@@ -22,7 +22,7 @@ export const store = {
   openSaved(id) { const e = read(LIB, {})[id]; if (!e) return false; try { this.open(unpack(e.p), id, true); return true; } catch { return false; } },
   boot() { if (read(CUR, null) === 'scratch') return this.scratch(); return this.openSaved(read(CUR, null)) || (this.open(TEMPLATES[0].make()), false); },
   save() { const lib = read(LIB, {}); lib[this.id] = { t: Date.now(), p: pack(this.d) }; this.failed = !(write(LIB, lib) && write(CUR, this.id)); this.saved = true; },
-  list() { return Object.entries(read(LIB, {})).map(([id, e]) => ({ id, time: e.t, title: e.p?.[0] || 'Untitled design', bg: '#' + (/^[0-9a-f]{6}$/i.test(e.p?.[9]) ? e.p[9] : 'ffc933'), pack: e.p })).sort((a, b) => b.time - a.time); },
+  list() { return Object.entries(read(LIB, {})).map(([id, e]) => ({ id, time: e.t, title: e.p?.[0] || 'Untitled design', bg: /^[0-9a-f]{6}$/i.test(e.p?.[9]) && e.p[9] !== 'ffc933' ? '#' + e.p[9] : '', pack: e.p })).sort((a, b) => b.time - a.time); },
   // Everything listed under Your designs, plus a design just opened from a code
   backup() {
     const lib = read(LIB, {}), list = Object.entries(lib).map(([id, e]) => ({ id, t: e.t, p: e.p }));

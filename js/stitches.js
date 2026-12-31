@@ -8,7 +8,8 @@ export const BASES = {
   hdc: { h: 1.5, yarn: 9 }, dc: { h: 2, yarn: 12 }, tr: { h: 3, yarn: 16 }, dtr: { h: 4, yarn: 20 },
   fp: { h: 2, yarn: 13 }, bp: { h: 2, yarn: 13 },
   bobble: { h: 1.25, yarn: 40 }, puff: { h: 1.2, yarn: 26 }, popcorn: { h: 1.25, yarn: 46 },
-  loop: { h: 1, yarn: 14 }, picot: { h: 1, yarn: 10 },
+  loop: { h: 1, yarn: 14 }, drop: { h: 1, len: 2, yarn: 13 }, // reaches down past the row below, and is as tall as a single crochet above it
+  picot: { h: 1, yarn: 10 },
 };
 
 const S = (id, name, uk, ukAbbr, use, out, level, how, extra = {}) =>
@@ -40,6 +41,7 @@ export const STITCHES = [
   S('dcdec', 'Double crochet 2 together', 'Treble 2 together', 'trdec', 2, ['dc'], 2, 'Yarn over, insert hook in the next stitch, pull up a loop, yarn over, pull through 2 loops. Do the same in the stitch after it, then yarn over and pull through all 3 loops left. Removes one stitch.', { abbr: 'dc2tog', ukAbbr: 'tr2tog' }),
   S('fpdc', 'Front post double', 'Front post treble', 'fptr', 1, ['fp'], 2, 'Work a double crochet around the upright part (the post) of the stitch below, going in and out from the front. It sticks out towards you.', { ukHow: 'Work a treble around the upright part (the post) of the stitch below, going in and out from the front. It sticks out towards you.' }),
   S('bpdc', 'Back post double', 'Back post treble', 'bptr', 1, ['bp'], 2, 'Work a double crochet around the upright part (the post) of the stitch below, going in and out from the back. It sinks away from you.', { ukHow: 'Work a treble around the upright part (the post) of the stitch below, going in and out from the back. It sinks away from you.' }),
+  S('dropdc', 'Drop double', 'Drop treble', 'drop-tr', 1, ['drop'], 2, 'Work a double crochet into the front loop of the stitch two rows below, in front of the row between. Leave the stitch behind it unworked. This is the long stitch of mosaic crochet.', { abbr: 'drop-dc', ukHow: 'Work a treble into the front loop of the stitch two rows below, in front of the row between. Leave the stitch behind it unworked. This is the long stitch of mosaic crochet.' }),
   S('puff', 'Puff', 'Puff', 'puff', 1, ['puff'], 2, '[Yarn over, insert hook, pull up a long loop] 4 times in the same stitch, yarn over, pull through all loops.'),
   S('pop', 'Popcorn', 'Popcorn', 'pop', 1, ['popcorn'], 2, 'Work 5 double crochet in one stitch, drop the loop, insert hook in the first of the 5, pull the loop through.', { ukHow: 'Work 5 trebles in one stitch, drop the loop, insert hook in the first of the 5, pull the loop through.' }),
   S('shell', 'Shell', 'Shell', 'shell', 1, ['dc', 'dc', 'dc', 'dc', 'dc'], 2, 'Work 5 double crochet in the same stitch.', { ukHow: 'Work 5 trebles in the same stitch.' }),

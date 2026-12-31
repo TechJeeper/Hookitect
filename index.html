@@ -8,7 +8,7 @@
 <meta name="keywords" content="crochet pattern maker, crochet designer, amigurumi generator, crochet chart, stitch builder, 3D crochet">
 <meta name="application-name" content="Hookitect">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#241a29" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#1a1f26" media="(prefers-color-scheme: dark)">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Hookitect">
 <meta name="format-detection" content="telephone=no">
@@ -30,16 +30,18 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="css/app.css">
+<script>try{const l=JSON.parse(localStorage.getItem('hookitect:look')),m=l.m!=='auto'?l.m:matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light',e=document.documentElement;e.style.cssText=l[m];e.dataset.mode=m}catch{}</script>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
 <link rel="modulepreload" href="vendor/three.core.js"><link rel="modulepreload" href="vendor/three.module.js">
 </head>
 <body>
 <header class="top">
-  <h1 class="logo"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M8 29V12a8 8 0 0 1 16 0c0 4-5 6-7 3" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Hookitect</span></h1>
+  <h1 class="logo"><img src="icons/icon.svg" alt="" width="32" height="32"><span>Hookitect</span></h1>
   <input id="title" aria-label="Design title" maxlength="80" spellcheck="false">
   <div class="tools"><button id="undo" class="icon" title="Undo (Ctrl+Z)" aria-label="Undo"></button><button id="redo" class="icon" title="Redo (Ctrl+Y)" aria-label="Redo"></button></div>
   <div class="seg" role="group" aria-label="Workspace mode"><button id="m-guided">Guided</button><button id="m-studio">Studio</button></div>
   <nav><button id="b-install" class="icon" title="Install as an app" aria-label="Install as an app" hidden></button><button id="b-open">Designs</button><button id="b-details">Details</button><button id="b-share">Share</button><button id="b-pattern" class="primary" aria-label="Get pattern"><span class="lg">Get pattern</span><span class="sm">Pattern</span></button></nav>
+  <button id="b-settings" class="icon" title="Settings: theme and light or dark mode" aria-label="Settings"></button>
 </header>
 <main>
   <section class="panel palette" aria-label="Building blocks"><div class="tabs" role="tablist" id="ptabs"></div><div id="pbody" class="pbody"></div></section>

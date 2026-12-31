@@ -21,6 +21,7 @@ export function legPath(base, x1, y1, x2, y2, u) {
     case 'tr': return stem + top + slash(0.48) + slash(0.66);
     case 'dtr': return stem + top + slash(0.4) + slash(0.56) + slash(0.72);
     case 'fp': return stem + top + slash(0.6) + `M${P(0.06, 0)}Q${P(-0.04, 0.35)} ${P(0.18, 0.3)}`;
+    case 'drop': return stem + top + slash(0.55) + `M${P(0.24, -0.2)}L${P(0.06, 0)}L${P(0.24, 0.2)}`; // the arrow points to the row it reaches down to
     case 'bp': return stem + top + slash(0.6) + `M${P(0.06, 0)}Q${P(-0.04, -0.35)} ${P(0.18, -0.3)}`;
     case 'bobble': return lens(0.42) + stem + top;
     case 'puff': return lens(0.42) + lens(0.18);

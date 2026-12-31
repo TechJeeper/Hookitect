@@ -2,7 +2,7 @@
   "id": "./", "name": "Hookitect", "short_name": "Hookitect", "lang": "en",
   "description": "Drag stitches, rounds and yarn onto a 3D workspace, then get the written crochet pattern. Works offline.",
   "start_url": "./", "scope": "./", "display": "standalone", "orientation": "any",
-  "background_color": "#ffc933", "theme_color": "#ffffff", "categories": ["lifestyle", "design"],
+  "background_color": "#d3dae2", "theme_color": "#ffffff", "categories": ["lifestyle", "design"],
   "icons": [
     { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml" },
     { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },

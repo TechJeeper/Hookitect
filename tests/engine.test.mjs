@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { STITCHES, stitchMap, deriveCustom } from '../js/stitches.js';
 import { parseSeq, statedCount, formatSeq, lookupFor } from '../js/notation.js';
-import { compilePart, layoutPart, shapeRow, squareRow, resolveSeq, mainStitch, tally, borderOf } from '../js/engine.js';
+import { compilePart, layoutPart, unitSize, shapeRow, squareRow, resolveSeq, mainStitch, tally, borderOf } from '../js/engine.js';
 import { backupFile, backupCode, readBackup, isBackup, sanitize, encode, decode, pack, unpack, newPart, pngWithText, codeFromPng } from '../js/codec.js';
 import { readPattern, toDesign, looksWritten } from '../js/reader.js'; import { pdfText } from '../js/pdf.js';
 import { pageUrl, pageText, isBlocked } from '../js/web.js';
@@ -330,4 +330,82 @@ test('import: web addresses and pages shown instead of the real one', () => {
 test('import: page text keeps its lines and leaves menus out', () => {
   const t = s => ({ nodeType: 3, nodeValue: s }), e = (tagName, ...c) => ({ nodeType: 1, tagName, id: '', childNodes: c });
   assert.equal(pageText(e('BODY', e('NAV', t('Shop')), e('P', t('Round 1:  6 '), e('B', t('sc')), e('BR'), t('Round 2: inc')), e('SCRIPT', t('x()')), e('LI', t('Round 3')))), 'Round 1: 6 sc\nRound 2: inc\n\nRound 3');
+});
+
+test('every theme keeps text and controls readable, light and dark', async () => {
+  const { THEMES, SHARED, DEFAULT, cssOf, stageOf, themeOf } = await import('../js/themes.js'), { readFileSync } = await import('node:fs');
+  const lum = h => { const f = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(v => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * f[0] + 0.7152 * f[1] + 0.0722 * f[2]; };
+  const cr = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  assert.equal(THEMES.length, 10); assert.equal(new Set(THEMES.map(t => t.id)).size, 10);
+  for (const t of THEMES) for (const mode of ['light', 'dark']) {
+    const c = { ...t[mode], ...SHARED[mode], white: '#ffffff' }, need = (a, b, min) => assert.ok(cr(c[a], c[b]) >= min, `${t.name} ${mode}: ${a} on ${b} is ${cr(c[a], c[b]).toFixed(2)}, needs ${min}`);
+    for (const [a, b] of [['ink', 'card'], ['ink', 'soft'], ['dim', 'card'], ['dim', 'soft'], ['hot', 'card'], ['hot', 'soft'], ['white', 'btn'], ['bad', 'card'], ['bad', 'soft'], ['warn', 'warnbg'], ['warn', 'card'], ['tipink', 'tip']]) need(a, b, 4.5);
+    need('edge', 'card', 3); need('hot', 'stage', 3); if (t.id === 'clear') { need('ink', 'card', 7); need('dim', 'soft', 7); need('white', 'btn', 7); }
+  }
+  // the style sheet shows the default theme until the script runs, so the two must agree
+  const css = readFileSync(new URL('../css/app.css', import.meta.url), 'utf8'), d = THEMES.find(t => t.id === DEFAULT); for (const m of ['light', 'dark']) assert.ok(css.includes(cssOf(d, m)), `css/app.css and js/themes.js differ: ${m}`);
+  assert.equal(themeOf({ theme: 'gone' }).id, 'nordic'); assert.equal(stageOf('', { theme: 'sage', look: 'dark' }), '#34523c'); assert.equal(stageOf('#ff0000', { look: 'light' }), '#ff0000'); assert.notEqual(stageOf('#ff0000', { look: 'dark' }), '#ff0000');
+});
+
+test('a design follows the theme unless it has a backdrop of its own', async () => {
+  assert.equal(sanitize({}).bg, ''); assert.equal(sanitize({ bg: '#FFC933' }).bg, ''); assert.equal(sanitize({ bg: '#8FD3E8' }).bg, '#8fd3e8');
+  for (const bg of ['', '#8fd3e8']) assert.equal((await decode(await encode(sanitize({ bg })))).bg, bg);
+});
+
+// One side at a time, in UK terms, with the corners and the long stitches explained in the notes
+const SIDES = `Lantern Tile
+This pattern uses British crochet terms.
+Notes
+In each corner space make dc, 2ch, dc.
+All side dc stitches go in the back loop only.
+A tr goes in the front loop, two rounds below.
+Alternate navy with bright colours. The last two rounds are in navy.
+
+Round 1
+Using navy, start with a magic ring.
+3 ch (counts as dc, 2ch), (dc, 2ch) x 3, ss to join.
+
+Round 2
+Change to yellow with a slip stitch. dc all round (1 st per side).
+
+Round 3
+dc all round (3 sts per side).
+
+Round 4
+dc, tr, dc, tr, dc (5 sts per side).
+
+Round 5
+Take your time here.
+
+3dc, tr, 3dc (7 sts per side).
+
+Round 6
+Miss 1 stitch, 8dc in both loops (10 sts per side).
+
+The Border
+
+Round 1
+Work 10 dc across each square.
+Round 2
+Work another round of dc.
+`;
+test('a square written one side at a time is read whole, with its corners, long stitches and colors', () => {
+  const r = readPattern(SIDES, { name: 'x' }), p = r.parts[0], c = r.colors.map(x => x.name);
+  assert.equal(r.terms, 'UK'); assert.equal(r.parts.length, 1); assert.equal(p.form, 'square'); assert.deepEqual(r.counts, { ok: 6, check: 0, guess: 0 });
+  assert.equal(formatSeq(p.rows[3].seq, i => i, true), '[sccorner,blsc,dropdc,blsc,dropdc,blsc]*'); assert.equal(formatSeq(p.rows[5].seq, i => i, true), '[sccorner,sk,8 sc]*');
+  assert.deepEqual(p.rows.map(x => c[x.c]), ['Navy', 'Yellow', 'Navy', 'Yellow', 'Navy', 'Navy']);
+  const { design } = toDesign(r), comp = compilePart(design.parts[0], stitchMap(design)); assert.equal(comp.issues.length, 0);
+  // every stitch sits over the one it is worked into, corner over corner
+  const l = layoutPart(comp, design.parts[0], design.gauge), far = l.legs.filter(x => x.row > 1).map(x => Math.hypot(x.a[0] - x.b[0], x.a[1] - x.b[1])); assert.ok(l.size.flat); assert.ok(Math.max(...far) < 3.2 * unitSize(design.gauge).h, String(Math.max(...far)));
+});
+test('flat circles stay flat and survive sharing, and a drop stitch reaches down two rounds', async () => {
+  const rows = [6, 12, 18, 24].map((n, i) => ({ seq: i ? [{ g: [...(i > 1 ? [{ s: 'sc', n: i - 1 }] : []), { s: 'inc', n: 1 }], n: 0 }] : [{ s: 'sc', n: 0 }], c: 0, x: 1, note: '' })), d = sanitize({ parts: [newPart({ form: 'disc', rows: [...rows, { seq: [{ s: 'sc', n: 1 }, { s: 'dropdc', n: 0 }] }] })] });
+  const back = await decode(await encode(d)); assert.equal(back.parts[0].form, 'disc'); assert.equal(back.parts[0].rows[4].seq[1].s, 'dropdc');
+  const l = layoutPart(compilePart(d.parts[0], stitchMap(d)), d.parts[0], d.gauge); assert.ok(l.size.flat); assert.ok(l.legs.every(x => Math.abs(x.b[2]) < 1e-9));
+  const len = b => { const q = l.legs.filter(x => x.row === 5 && x.base === b)[0]; return Math.hypot(q.a[0] - q.b[0], q.a[1] - q.b[1]); }; assert.ok(len('drop') > 1.7 * len('sc'));
+});
+test('a motif in a blanket lies flat, a hat does not, and a border is left out', () => {
+  const rounds = 'Round 1: 6 sc in magic ring (6)\nRound 2: 2 sc in each st around (12)\nRound 3: (sc, inc) x 6 (18)\nRound 4: (2 sc, inc) x 6 (24)\n';
+  assert.equal(readPattern(`Garden Blanket\nCircle Motif\n${rounds}`).parts[0].form, 'disc'); assert.equal(readPattern(`Garden Hat\nHat\n${rounds}Round 5: sc in each st around (24)\nRound 6: sc in each st around (24)\n`).parts[0].form, 'round');
+  const r = readPattern(`Garden Blanket\nCircle Motif\n${rounds}\nBorder\nRound 1: 6 sc in ring (6)\nRound 2: inc in each st around (12)\n`); assert.deepEqual(r.parts.map(p => p.name), ['Circle Motif']); assert.ok(r.skipped.includes('Border'));
 });

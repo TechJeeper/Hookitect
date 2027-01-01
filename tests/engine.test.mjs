@@ -5,7 +5,7 @@ import { STITCHES, stitchMap, deriveCustom, cleanPlace } from '../js/stitches.js
 import { parseSeq, statedCount, formatSeq, lookupFor } from '../js/notation.js';
 import { compilePart, layoutPart, unitSize, shapeRow, squareRow, resolveSeq, mainStitch, tally, borderOf } from '../js/engine.js';
 import { backupFile, backupCode, readBackup, isBackup, sanitize, encode, decode, pack, unpack, newPart, pngWithText, codeFromPng } from '../js/codec.js';
-import { readPattern, toDesign, looksWritten } from '../js/reader.js'; import { pdfText } from '../js/pdf.js';
+import { readRow, readPattern, toDesign, looksWritten } from '../js/reader.js'; import { pdfText } from '../js/pdf.js';
 import { pageUrl, pageText, isBlocked, readPage } from '../js/web.js';
 import { isBlank, TEMPLATES, SHAPES, ballRows, sizedShape, measure } from '../js/templates.js';
 import { buildPattern, toText, toHtml, analyse } from '../js/pattern.js';
@@ -270,7 +270,7 @@ Rnd 2: [inc] x5 (10)`);
 test('rows that can’t be read are kept, flagged and explained', () => {
   const r = readPattern('Hat\nRound 1: 6 sc in magic ring. (6)\nRound 2: 2 sc in each st around. (12)\nRound 3: Do the special wiggle twice. (12)\nRound 4: sc around (14)');
   assert.deepEqual(r.parts[0].rows.map(x => x.status !== 'ok'), [false, false, true, true]); assert.ok(r.parts[0].rows.slice(2).every(x => x.why));
-  const d = toDesign(r).design; assert.match(d.parts[0].rows[2].note, /^Original: .*special wiggle/); assert.equal(readPattern('Dear diary, today I had 6 cups of tea.').parts.length, 0);
+  const d = toDesign(r).design; assert.match(d.parts[0].rows[2].note, /^Approximate: .*\nOriginal Round 3: .*special wiggle/); assert.equal(readPattern('Dear diary, today I had 6 cups of tea.').parts.length, 0);
 });
 test('sizes, UK terms, chains and repeated rows are read', () => {
   const text = 'Scarf\nSizes: Small (Medium, Large)\nCh 21 (25, 29).\nRow 1: Sc in 2nd ch from hook and in each ch across. 20 (24, 28) sc.\nRow 2: Ch 1, turn, sc in each st across. 20 (24, 28) sc.\nRows 3-10: Rep row 2.';
@@ -318,7 +318,7 @@ test('import: a repeated row is as sure as the row it repeats, and is counted on
 
 test('import: a file that starts midway says so', () => {
   const r = readPattern('Mystery blanket, week 4\nRound 21: sc in each st around. (80 sc)\nRound 22: sc in each st around. (80 sc)\nRound 23: dc in each st around. (80 dc)');
-  assert.equal(r.parts.length, 0); assert.equal(r.from, 21);
+  assert.equal(r.from, 21); assert.equal(r.parts.length, 1); assert.deepEqual(r.parts[0].start, { type: 'tube', n: 80 }); assert.deepEqual(r.parts[0].rows.map(x => x.sts), [80, 80, 80]);
 });
 
 test('import: web addresses and pages shown instead of the real one', () => {
@@ -391,10 +391,10 @@ Work another round of dc.
 `;
 test('a square written one side at a time is read whole, with its corners, long stitches and colors', () => {
   const r = readPattern(SIDES, { name: 'x' }), p = r.parts[0], c = r.colors.map(x => x.name);
-  assert.equal(r.terms, 'UK'); assert.equal(r.parts.length, 1); assert.equal(p.form, 'square'); assert.deepEqual(r.counts, { ok: 6, check: 0, guess: 0 });
+  assert.equal(r.terms, 'UK'); assert.equal(p.form, 'square'); assert.deepEqual(p.rows.map(x => x.status), Array(6).fill('ok'));
   assert.equal(formatSeq(p.rows[3].seq, i => i, true), '[sccorner,blsc,dropdc,blsc,dropdc,blsc]*'); assert.equal(formatSeq(p.rows[5].seq, i => i, true), '[sccorner,sk,8 sc]*');
   assert.deepEqual(p.rows.map(x => c[x.c]), ['Navy', 'Yellow', 'Navy', 'Yellow', 'Navy', 'Navy']);
-  const { design } = toDesign(r), comp = compilePart(design.parts[0], stitchMap(design)); assert.equal(comp.issues.length, 0);
+  const { design } = toDesign(r, [0]), comp = compilePart(design.parts[0], stitchMap(design)); assert.equal(comp.issues.length, 0);
   // every stitch sits over the one it is worked into, corner over corner
   const l = layoutPart(comp, design.parts[0], design.gauge), far = l.legs.filter(x => x.row > 1).map(x => Math.hypot(x.a[0] - x.b[0], x.a[1] - x.b[1])); assert.ok(l.size.flat); assert.ok(Math.max(...far) < 3.2 * unitSize(design.gauge).h, String(Math.max(...far)));
 });
@@ -404,10 +404,10 @@ test('flat circles stay flat and survive sharing, and a drop stitch reaches down
   const l = layoutPart(compilePart(d.parts[0], stitchMap(d)), d.parts[0], d.gauge); assert.ok(l.size.flat); assert.ok(l.legs.every(x => Math.abs(x.b[2]) < 1e-9));
   const len = b => { const q = l.legs.filter(x => x.row === 5 && x.base === b)[0]; return Math.hypot(q.a[0] - q.b[0], q.a[1] - q.b[1]); }; assert.ok(len('drop') > 1.7 * len('sc'));
 });
-test('a motif in a blanket lies flat, a hat does not, and a border is left out', () => {
+test('a motif in a blanket lies flat, a hat does not, and a border comes in too', () => {
   const rounds = 'Round 1: 6 sc in magic ring (6)\nRound 2: 2 sc in each st around (12)\nRound 3: (sc, inc) x 6 (18)\nRound 4: (2 sc, inc) x 6 (24)\n';
   assert.equal(readPattern(`Garden Blanket\nCircle Motif\n${rounds}`).parts[0].form, 'disc'); assert.equal(readPattern(`Garden Hat\nHat\n${rounds}Round 5: sc in each st around (24)\nRound 6: sc in each st around (24)\n`).parts[0].form, 'round');
-  const r = readPattern(`Garden Blanket\nCircle Motif\n${rounds}\nBorder\nRound 1: 6 sc in ring (6)\nRound 2: inc in each st around (12)\n`); assert.deepEqual(r.parts.map(p => p.name), ['Circle Motif']); assert.ok(r.skipped.includes('Border'));
+  const r = readPattern(`Garden Blanket\nCircle Motif\n${rounds}\nBorder\nRound 1: 6 sc in ring (6)\nRound 2: inc in each st around (12)\n`); assert.deepEqual(r.parts.map(p => p.name), ['Circle Motif', 'Border']); assert.equal(r.parts[1].rows.length, 2);
 });
 
 const L = t => P(t), disc = rows => sanitize({ parts: [newPart({ form: 'disc', start: { type: 'ring', n: 8 }, rows: rows.map(s => ({ seq: L(s), c: 0, x: 1, note: '' })) })] });
@@ -437,4 +437,93 @@ test('imports stitches worked below, around posts, into skipped stitches, and ne
 test('a refusal by the page-reading service is not blamed on the address', async () => {
   const real = globalThis.fetch; globalThis.fetch = async () => new Response('{}', { status: 401 });
   try { await assert.rejects(readPage('https://example.com/hat'), /isn’t accepting requests/); } finally { globalThis.fetch = real; }
+});
+
+// ---------- layouts ----------
+const BALL = [['6 sc in magic ring', 6], ['2 sc in each st around', 12], ['[sc in next st, 2 sc in next st] x 6', 18], ['[sc in next 2 sts, 2 sc in next st] x 6', 24], ['sc in each st around', 24]], lay = (f, s = '\n') => BALL.map(([t, n], i) => f(t, n, i + 1)).join(s);
+test('import: the same rounds read the same in any layout', () => {
+  const ways = {
+    plain: lay((t, n, i) => `Round ${i}: ${t} (${n})`), 'heading on its own line': lay((t, n, i) => `Round ${i}:\n${t} (${n})`), markdown: '| Round | Instructions | Stitches |\n|---|---|---|\n' + lay((t, n, i) => `| ${i} | ${t} | ${n} |`),
+    tabs: 'Rnd\tSts\tInstructions\n' + lay((t, n, i) => `${i}\t${n}\t${t}`), 'color column': 'Rnd\tColor\tInstructions\tSts\n' + lay((t, n, i) => `${i}\t${i % 2 ? 'Blue' : 'White'}\t${t}\t${n}`), csv: 'Round,Instructions,Count\n' + lay((t, n, i) => `${i},"${t}",${n}`),
+    'one cell to a line': 'Round\nInstructions\nStitches\n' + lay((t, n, i) => `${i}\n${t}\n${n}`), 'numbers only': lay((t, n, i) => `${i}. ${t} (${n})`), 'in words': lay((t, n, i) => `Round ${['', 'One', 'Two', 'Three', 'Four', 'Five'][i]}: ${t} (${n})`), 'one paragraph': lay((t, n, i) => `Round ${i}: ${t} (${n})`, ' '),
+    html: `<table>${lay((t, n, i) => `<tr><td>${i}</td><td>${t}</td><td>${n}</td></tr>`)}</table>`, 'number halfway down the cell': 'Round\tInstructions\tSts\n' + lay((t, n, i) => { const w = t.split(' '); return `${w.slice(0, 3).join(' ')}\n${i}\t${n}\n${w.slice(3).join(' ')}`; }),
+  };
+  for (const [k, t] of Object.entries(ways)) for (const pre of ['', 'Little Ball\n\nMaterials: worsted yarn, 4 mm hook\n\n']) { const r = readPattern(pre + t); assert.deepEqual(r.parts[0]?.rows.map(x => x.sts), [6, 12, 18, 24, 24], k); assert.equal(r.counts.ok, 5, k); assert.ok(looksWritten(pre + t), k); }
+});
+test('import: corners without brackets, totals worked out as 4 x 2, and a booklet that starts at round 31', () => {
+  const r = readPattern('Tiny Square\nRound 1:\nCh 1, 2 puff into the ring, ch 2, 2 puff into the ring, ch 2, 2 puff into the ring, ch 2, 2 puff into the ring, ch 2, join with a slst to first puff. (4 x 2 puff groups, 4 ch 2 sp)\nRound 2:\nSlst into next puff and into ch 2 corner sp, ch 3, 1 dc, ch 2, 2 dc into ch 2 corner sp, *2 puff between the next 2 puff sts, 2 dc, ch 2, 2 dc into ch 2 corner sp*, repeat 2 more times, 2 puff between the next 2 puff sts, join with a slst. (4 x 2 puff groups, 16 dc, 4 ch 2 sp)');
+  assert.deepEqual(r.parts[0].rows.map(x => [x.status, x.sts]), [['ok', 8], ['ok', 24]]); assert.equal(r.parts[0].form, 'square');
+  const m = readPattern('Part two\n31. Sc in each st around. (80)\n32. Dc in each st around. (80)\n33. Sc in each st around. (80)'); assert.equal(m.parts[0].rows.length, 3); assert.equal(m.from, 31);
+});
+test('import: a first row without a chain, and long wording kept whole', () => {
+  const r = readPattern('Cloth\nRow 1: Fsc 20, turn.\nRow 2: Ch 1, sc in each st across, turn. (20 sc)'); assert.equal(r.parts[0].mode, 'flat'); assert.equal(r.parts[0].start.n, 20); assert.equal(r.parts[0].rows[1].status, 'ok');
+  const long = `Round 1: 6 sc in magic ring (6)\nRound 2: Zorble every flimp ${'and wander over the hill '.repeat(30)}then sc in next st (12)`, d = toDesign(readPattern(long)).design; assert.ok(d.parts[0].rows[1].note.length > 600);
+});
+test('a ring of chains: codes, pattern, chart and import', async () => {
+  const d = sanitize({ parts: [newPart({ start: { type: 'ring', n: 12, ch: 5 }, rows: [{ seq: [{ s: 'dc', n: 0 }] }] })] }), back = await decode(await encode(d)); assert.deepEqual(back.parts[0].start, { type: 'ring', n: 12, ch: 5 });
+  const text = toText(buildPattern(d, analyse(d))); assert.match(text, /[Cc]h 5\. Slst to the first ch to form a ring/); assert.ok(!/magic ring/i.test(text));
+  const c = compilePart(d.parts[0], stitchMap(d)); assert.equal(c.issues.length, 0); assert.equal(c.rows[1].count, 12);
+  const old = sanitize({ parts: [newPart({ start: { type: 'ring', n: 6 }, rows: [{ seq: [{ s: 'sc', n: 0 }] }] })] }); assert.equal((await decode(await encode(old))).parts[0].start.ch, undefined);
+  for (const t of ['Ch 4, join with a slst to form a ring.\nRound 1: Ch 1, 8 sc in ring. (8)', 'Round 1: Ch 4, slst in first ch to form a ring, ch 1, 8 sc in ring. (8)']) { const r = readPattern(`Ring\n${t}\nRound 2: 2 sc in each st around. (16)`); assert.deepEqual(r.parts[0].start, { type: 'ring', n: 8, ch: 4 }, t); assert.deepEqual(r.counts, { ok: 2, check: 0, guess: 0 }, t); }
+  assert.equal(readPattern('Ball\nRound 1: 6 sc in magic ring (6)\nRound 2: 2 sc in each st (12)').parts[0].start.ch, undefined);
+});
+
+test('a row typed in a designer’s own words is read onto the row that is there', () => {
+  const at = (t, n, x = {}) => { const r = readRow(t, { n, ...x }); return r && [formatSeq(r.seq, i => i), r.sts]; };
+  assert.deepEqual(at('Rnd 7: sc in next 2 sts, inc; repeat from * to end (16)', 12), ['[2 sc, inc] *', 16]);
+  assert.deepEqual(at('(shell of 5 dc in next st, skip 2 sts) 4 times', 12), ['[shell, 2 sk] x4', 20]);
+  assert.equal(readRow('something nobody can crochet', { n: 12 }), null);
+  const r = readRow('(3 dc, ch 2, 3 dc) in next st, skip next 2 sts; repeat around', { n: 12 }); assert.equal(r.custom.length, 1);
+  const again = readRow('(4 dc, ch 1, 4 dc) in next st, skip next 2 sts; repeat around', { n: 12, custom: r.custom }); assert.equal(new Set(again.custom.map(c => c.id)).size, 2); // the design's own stitch keeps its place
+});
+
+test('an import says what is missing and keeps what was asked for', () => {
+  const r = readPattern('Pebble\nBody\nRound 1: 6 sc in a magic ring. (6)\nRound 2: inc around. (12)\nRound 5: sc around. (12)\nButton (make 50)\nRound 1: 6 sc in a magic ring. (6)\nRound 2: inc around. (12)');
+  assert.deepEqual(r.parts[0].notes, [3, 4]); assert.deepEqual(r.parts.map(p => p.rows.length), [3, 2]);
+  assert.deepEqual(r.asked.map(x => x.n), [50]); assert.equal(r.parts[1].make, 12);
+});
+
+test('repeats can end early at a second star, and blocks can be worked again', () => {
+  const r = readPattern('Scarf\nChain 14.\nRow 1: sc in 2nd ch from hook and in each ch across, turn. (13 sc)\nRow 2: ch 1, sc in first st, *ch 1, skip 1, sc in next st**, sc in next st; repeat from * 3 times ending at **, turn.\nRow 3: ch 1, sc in each st across, turn.\nRepeat Rows 2-3 5 more times.');
+  const p = r.parts[0]; assert.equal(p.rows.length, 4); assert.equal(p.rows[3].loop, 2); assert.equal(p.rows[3].x, 5);
+});
+
+test('a pattern’s own shell is used, with points and valleys kept by markers', () => {
+  const r = readPattern('Daisy Mandala\nShell: (2 dc, ch 2, 2 dc) in indicated space.\nRnd 1: 8 dc in a magic ring; join. (8 dc)\nRnd 2: Ch 4 (counts as dc, ch 1), dc in next st, *ch 1, dc in next st; rep from * around, ch 1; join. (8 dc)\nRnd 3: Sl st in first ch-1 sp, beg-Shell in same ch-1 sp, Shell in each rem ch-1 sp around; join. (32 dc)\nRnd 4: Sl st in next dc, ch 3 (counts as dc), dc in each st to ch-2 sp of first Shell, Shell in ch-2 sp, dc in each st to first marked dc, *sk marked dc and next dc, dc in each st to ch-2 sp of next Shell, Shell in ch-2 sp, dc in each st to next marked dc; rep from * around; join.');
+  const rows = r.parts[0].rows; assert.deepEqual(rows.map(x => x.status), ['ok', 'ok', 'ok', 'ok']); assert.deepEqual(rows.map(x => x.sts), [8, 8, 32, 48]);
+});
+
+test('granny clusters can go between two groups, and the first chain is half of an increase', () => {
+  const a = readPattern('Square\nCh 4, join with sl st to form ring.\nRnd 1: Ch 3, 2 dc in ring, (ch 2, 3 dc in ring) 3 times, ch 2, join. (12 dc)\nRnd 2: *(3 dc, ch 2, 3 dc) in next ch-2 sp; repeat from * around, join. (24 dc)\nRnd 3: *(3 dc, ch 2, 3 dc) in next ch-2 sp, skip next 3 dc, 3 dc in next sp; repeat from * around, join. (36 dc)').parts[0].rows;
+  assert.deepEqual(a.map(x => [x.status, x.sts]), [['ok', 12], ['ok', 24], ['ok', 36]]);
+  const b = readPattern('Coaster\nRnd 1: 12 dc in a magic ring; join. (12)\nRnd 2: Ch 3 (counts as dc), dc in same st, 2 dc in each st around; join.').parts[0].rows; assert.equal(b[1].sts, 24);
+});
+
+test('a yarn named under a heading is not the name of the part, and hdc means US terms', () => {
+  const r = readPattern('Penguin\nWings\nLight Grey, make 2\n\nRnd 1: 6 sc in a magic ring\nRnd 2: inc around (12)\n\nHood\nWhite.\n\nRnd 1: 6 sc in a magic ring\nRnd 2: inc around (12)');
+  assert.deepEqual(r.parts.map(p => [p.name, p.make]), [['Wings', 2], ['Hood', 1]]);
+  assert.equal(readPattern('Wrap\nCh 20.\nRow 1: dc in 4th ch from hook, dc in each ch across.\nRow 2: hdc in each st across, dc2tog at the end.').terms, 'US');
+});
+
+test('shaping written “in pattern” narrows by the right number', () => {
+  const r = readPattern('Front\nCh 21.\nRow 1: sc in 2nd ch from hook and in each ch across, turn. (20 sc)\nRow 2: Pat across 14 sts. Sc2tog. Turn. Leave rem sts unworked.\nRow 3: Pat to last 2 sts. Sc2tog. Turn.');
+  assert.deepEqual(r.parts[0].rows.map(x => x.sts), [20, 15, 14]);
+});
+
+test('tables copied one cell to a line keep every part', () => {
+  const t = (name, rows) => [name, 'Rnd', 'Instructions', 'Stitches', ...rows.flat(), ''].join('\n');
+  const r = readPattern(['Little Bear', '', t('Head', [['1', '6 sc in magic ring', '6'], ['2', 'inc around', '12'], ['3-4', 'sc around', '12']]), t('Body', [['1', '6 sc in magic ring', '6'], ['2', 'inc around', '12']]), t('Ear (make 2)', [['1', '5 sc in magic ring', '5'], ['2', 'inc around', '10']])].join('\n'));
+  assert.deepEqual(r.parts.map(p => [p.name, p.make, p.rows.at(-1).sts]), [['Head', 1, 12], ['Body', 1, 12], ['Ear', 2, 10]]);
+});
+
+test('a row that would explode in width is flagged, and US patterns that say 6 dc stay US', () => {
+  const r = readPattern('Throw\nCh 103.\nRow 1: Sc in 2nd ch from hook and in each ch across, turn. (102 sc)\nRow 2: Ch 3 (counts as dc), *5 dc in next st; rep from * across, turn.');
+  assert.notEqual(r.parts[0].rows[1].status, 'ok'); assert.ok(r.parts[0].rows[1].sts < 200);
+  assert.equal(readPattern('Star\nCh 4, join to form ring.\n1st rnd: Ch 3 (counts as 1 dc). 11 dc in ring. Join. 12 dc.\n2nd rnd: Ch 3. 1 dc in each of next 6 dc. 1 dc in each dc to end. Join.').terms, 'US');
+});
+
+test('chains at a corner join the stitches beside them, even in a round with taller stitches', () => {
+  const d = { gauge: { st: 20, rows: 20 }, colors: [], custom: [] }, sm = stitchMap(d);
+  const c = compilePart({ form: 'square', mode: 'round', start: { type: 'ring', n: 12 }, rows: [{ x: 1, c: 0, seq: parseSeq('[3 dc, 2 ch] x4', lookupFor(sm)) }, { x: 1, c: 0, seq: parseSeq('[corner, 3 dc] *', lookupFor(sm)) }, { x: 1, c: 0, seq: parseSeq('[sc-corner, 2 sc, dc, 4 sc] *', lookupFor(sm)) }] }, sm), legs = c.rows[3].legs;
+  const ch = legs.findIndex(l => l.base === 'ch'); assert.ok(ch > 0); assert.equal(legs[ch].t, legs[ch - 1].t); assert.ok(legs[ch].t < 1); assert.equal(c.rows[2].legs.find(l => l.base === 'ch').t, 1);
 });

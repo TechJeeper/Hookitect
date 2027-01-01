@@ -2,7 +2,7 @@
 # Copies the site to $1 and writes its public address ($2) into the link preview tags,
 # because Facebook, Slack and others only accept absolute image addresses.
 set -euo pipefail
-out="$1"; url="${2%/}"
+out="$1"; url="${2%/}"; url="${url/#http:/https:}" # GitHub reports http until Enforce HTTPS is on
 mkdir -p "$out"
 cp -r index.html sw.js manifest.webmanifest css js vendor fonts icons "$out/"
 sed -i "s|content=\"icons/share.png\"|content=\"$url/icons/share.png\"|g; s|<!-- site-url -->|<link rel=\"canonical\" href=\"$url/\"><meta property=\"og:url\" content=\"$url/\">|" "$out/index.html"

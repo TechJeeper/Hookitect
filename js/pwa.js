@@ -24,18 +24,25 @@ export function initPwa() {
   show(); if (standalone()) keepStorage();
 
   if (!('serviceWorker' in navigator)) return;
-  let wanted = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (wanted) location.reload(); });
+  let wanted = false, touched = false; const launched = Date.now(), busy = () => { touched = true; };
+  for (const t of ['pointerdown', 'keydown']) addEventListener(t, busy, { once: true, capture: true });
+  // set just before the page reloads into a new version, so it can say so
+  try { if (sessionStorage.getItem('hookitect:updated')) { sessionStorage.removeItem('hookitect:updated'); toast('Hookitect is up to date with the newest version'); } } catch { /* storage is off */ }
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!wanted) return; try { sessionStorage.setItem('hookitect:updated', '1'); } catch { /* storage is off */ } location.reload(); });
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
     const offer = () => {
       if (!reg.waiting || !navigator.serviceWorker.controller || $('#update')) return;
       const w = reg.waiting;
+      // just opened and nothing touched yet: switch straight away, nobody is interrupted
+      if (!touched && Date.now() - launched < 20000) { wanted = true; return w.postMessage('update'); }
       document.body.append(h('div', { id: 'update', role: 'status' }, h('span', {}, 'A new version is ready'),
         h('button', { class: 'primary', onclick: () => { wanted = true; w.postMessage('update'); } }, 'Update'), h('button', { onclick: e => e.target.parentNode.remove() }, 'Later')));
     };
-    offer();
     reg.addEventListener('updatefound', () => { const w = reg.installing; w?.addEventListener('statechange', () => { if (w.state === 'installed') offer(); }); });
+    offer();
+    // Look for a new version every time the app opens
+    const look = () => { if (navigator.onLine !== false) reg.update().catch(() => {}); }; if (!reg.installing) look(); addEventListener('online', look);
     // An installed app can stay open for days, so look again when it comes back into view.
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) look(); });
   }).catch(e => console.warn('Offline support is off:', e.message));
 }

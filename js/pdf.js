@@ -235,11 +235,13 @@ const chars = l => l.reduce((a, p) => a + p.n, 0);
 function lines(ps) {
   const rows = [];
   for (const p of [...ps].sort((a, b) => b.y - a.y || a.x - b.x)) { const r = rows.at(-1); if (r && Math.abs(r.y - p.y) < 0.42 * Math.max(p.s, r.s) && !r.p.some(q => Math.min(q.e, p.e) - Math.max(q.x, p.x) > 0.6 * Math.min(p.s, q.s))) { r.p.push(p); } else rows.push({ y: p.y, s: p.s, p: [p] }); }
-  return rows.map(r => ({ y: r.y, s: r.s, t: r.p.sort((a, b) => a.x - b.x).map(p => p.t).join(' ') }));
+  return rows.map(r => ({ y: r.y, s: r.s, t: r.p.sort((a, b) => a.x - b.x).reduce((t, p, i, a) => t + (i ? (p.x - a[i - 1].e > 1.5 * p.s ? '\t' : ' ') : '') + p.t, '') }));
 }
 // Two columns: a clear strip with a real amount of text on both sides. Short pieces on the right,
 // such as "(18)" stitch counts, belong to the line they sit on.
 function columns(ps, depth = 0) {
+  // a page number on its own at the foot or head of the page sits right in the gap between two columns
+  if (!depth && ps.length > 12) { const q = [...ps].sort((a, b) => a.y - b.y); for (const [p, next] of [[q[0], q[1]], [q.at(-1), q.at(-2)]]) if (/^\W{0,2}\d{1,3}\W{0,2}$/.test(p.t) && Math.abs(next.y - p.y) > 1.2 * p.s) ps = ps.filter(x => x !== p); }
   const total = chars(ps);
   if (depth < 4 && total > 160) {
     let best = null;
@@ -251,6 +253,8 @@ function columns(ps, depth = 0) {
       if (l < 60 || r < 60 || Math.min(l, r) < total * (flush > 0.7 && gut > 5 ? 0.03 : 0.12) || c > total * 0.3 || gut < (flush > 0.6 ? 0 : 3)) continue;
       const per = side => { const t = lines(side); return t.reduce((a, q) => a + q.t.length, 0) / t.length; }; if (per(R) < 11 || per(L) < 9) continue;
       const top = Math.min(Math.max(...L.map(p => p.y)), Math.max(...R.map(p => p.y))), low = Math.max(Math.min(...L.map(p => p.y)), Math.min(...R.map(p => p.y))); if (top - low < 30) continue;
+      // "(18)" counts at the edge belong to the column on their left, and "12.)" labels to the one on their right
+      const near = R.filter(p => p.x < x + 16), ends = L.filter(p => p.e > x - 45 && p.x > x - 60); if (near.length > 3 && near.filter(p => /^[([]\s*=?\s*\d+[^()[\]]{0,8}[)\]]$/.test(p.t)).length > near.length * 0.6) continue; if (ends.length > 3 && ends.filter(p => /^\d{1,3}\s*[.:)]*\s*(?:-\s*\d{1,3}\s*[.:)]*)?$/.test(p.t)).length > ends.length * 0.6) continue;
       // text starting together at the gutter is what a column looks like
       const score = Math.min(l, r) / total - c / total + flush * 0.4 + Math.min(gut, 30) / 100;
       if (!best || score > best.score) best = { score, L, R, C };

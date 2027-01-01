@@ -32,7 +32,7 @@ export const stageOf = (bg, prefs, mode = modeOf(prefs)) => (!bg ? themeOf(prefs
 
 export function applyTheme(prefs) {
   const t = themeOf(prefs), mode = modeOf(prefs), root = document.documentElement;
-  root.style.cssText = cssOf(t, mode); root.dataset.mode = mode; for (const m of document.querySelectorAll('meta[name=theme-color]')) m.content = t[mode].card;
+  root.style.cssText = cssOf(t, mode); root.dataset.theme = t.id; root.dataset.mode = mode; for (const m of document.querySelectorAll('meta[name=theme-color]')) m.content = t[mode].card;
   // read by the script at the top of index.html, so a chosen theme is there before the first paint
   try { localStorage.setItem(LOOK, JSON.stringify({ m: prefs.look || 'auto', light: cssOf(t, 'light'), dark: cssOf(t, 'dark') })); } catch { /* storage is off: the theme lasts until the page closes */ }
 }

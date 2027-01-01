@@ -2,6 +2,8 @@
 import { BUILTIN, METHODS, LOOKS, stitchMap, cleanPlace } from './stitches.js';
 import { parseSeq, formatSeq, MAX_DEPTH } from './notation.js';
 
+// how much one design can hold
+export const MOST = { parts: 60, rows: 600, note: 3000 };
 export const PREFIX = 'HOOK1.';
 const MAX_JSON = 400_000;
 const str = (v, max, d = '') => (typeof v === 'string' ? v.replace(/[\u0000-\u0009\u000b-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, '').slice(0, max) : d);
@@ -41,21 +43,21 @@ export function sanitize(raw) {
     const p = cleanPlace(t.p, defs.get(t.s)); if (p) x.p = p;
     return x;
   };
-  const parts0 = arr(o.parts, 16), parts = parts0.map(p0 => {
+  const parts0 = arr(o.parts, MOST.parts), parts = parts0.map(p0 => {
     const p = obj(p0), self = parts0.indexOf(p0), mode = pick(p.mode, ['round', 'flat'], 'round'), st = obj(p.start);
     const type = mode === 'flat' ? 'chain' : pick(st.type, ['ring', 'tube'], 'ring');
     const v3 = (v, lim) => [0, 1, 2].map(i => Math.round(num(arr(v, 3)[i], -lim, lim, 0) * 100) / 100);
     return {
       name: str(p.name, 40).trim() || 'Part', mode,
       form: mode === 'round' ? pick(p.form, ['round', 'square', 'disc'], 'round') : 'round',
-      start: { type, n: int(st.n, type === 'ring' ? 2 : type === 'chain' ? 1 : 3, 400, type === 'ring' ? 6 : 20) },
+      start: { type, n: int(st.n, type === 'ring' ? 2 : type === 'chain' ? 1 : 3, 400, type === 'ring' ? 6 : 20), ...(type === 'ring' && st.ch >= 3 ? { ch: int(st.ch, 3, 40, 4) } : {}) },
       join: pick(p.join, ['spiral', 'join'], 'spiral'), stuff: num(p.stuff, 0, 1, 0), ...(mode === 'flat' && obj(p.border).n >= 1 ? { border: { n: int(p.border.n, 1, 10, 1), c: int(p.border.c, 0, colors.length - 1, 0) } } : {}), ...(p.attach === 'crochet' ? { attach: 'crochet' } : {}), ...(Number.isInteger(p.to) && p.to >= 0 && p.to < parts0.length && p.to !== self ? { to: p.to } : {}), flip: !!p.flip, pair: !!p.pair,
       pos: v3(p.pos, 200), rot: v3(p.rot, 360),
-      rows: arr(p.rows, 200).map(r0 => {
+      rows: arr(p.rows, MOST.rows).map(r0 => {
         const r = obj(r0);
         if (r.loop) return { loop: int(r.loop, 1, 20, 1), x: int(r.x, 1, 200, 1) };
         const seq = arr(r.seq, 60).map(t => tok(t, 0)).filter(Boolean);
-        return { seq, c: int(r.c, 0, colors.length - 1, 0), x: int(r.x, 1, 200, 1), note: str(r.note, 200) };
+        return { seq, c: int(r.c, 0, colors.length - 1, 0), x: int(r.x, 1, 200, 1), note: str(r.note, MOST.note) };
       }),
     };
   });
@@ -85,7 +87,7 @@ export function unpackRow(v, lookup = idLookup([])) {
 export function pack(d) {
   return [d.title, d.by, d.about, d.tags, d.terms === 'UK' ? 1 : 0, [d.gauge.yarn, d.gauge.st, d.gauge.rows, d.gauge.hook, ...(d.gauge.in ? [d.gauge.in] : [])],
     d.colors.map(c => [c.name, c.hex.slice(1)]), d.custom.map(c => [c.id.slice(1), c.name, c.abbr, c.parts.map(p => [p.s, p.n]), c.how, c.look, c.text, c.h ?? 0]),
-    d.parts.map(p => [p.name, p.mode === 'flat' ? 1 : p.form === 'square' ? 2 : p.form === 'disc' ? 3 : 0, p.start.type === 'tube' ? 1 : 0, p.start.n, p.join === 'join' ? 1 : 0, p.stuff, p.flip ? 1 : 0, p.pair ? 1 : 0, p.pos, p.rot, p.rows.map(packRow), ...(p.border || p.attach || p.to != null ? [p.border ? [p.border.n, p.border.c] : 0, p.attach ? 1 : 0, ...(p.to != null ? [p.to] : [])] : [])]), d.bg.slice(1)];
+    d.parts.map(p => [p.name, p.mode === 'flat' ? 1 : p.form === 'square' ? 2 : p.form === 'disc' ? 3 : 0, p.start.type === 'tube' ? 1 : p.start.ch || 0, p.start.n, p.join === 'join' ? 1 : 0, p.stuff, p.flip ? 1 : 0, p.pair ? 1 : 0, p.pos, p.rot, p.rows.map(packRow), ...(p.border || p.attach || p.to != null ? [p.border ? [p.border.n, p.border.c] : 0, p.attach ? 1 : 0, ...(p.to != null ? [p.to] : [])] : [])]), d.bg.slice(1)];
 }
 export function unpack(a) {
   if (!Array.isArray(a) || !Array.isArray(a[8])) throw new Error('bad shape');
@@ -94,7 +96,7 @@ export function unpack(a) {
   return sanitize({
     title: a[0], by: a[1], about: a[2], tags: a[3], terms: a[4] ? 'UK' : 'US', gauge: { yarn: g[0], st: g[1], rows: g[2], hook: g[3], in: g[4] },
     colors: arr(a[6], 12).map(c => ({ name: c[0], hex: '#' + c[1] })), custom,
-    parts: arr(a[8], 16).map(p => ({ name: p[0], mode: p[1] === 1 ? 'flat' : 'round', form: p[1] === 2 ? 'square' : p[1] === 3 ? 'disc' : 'round', start: { type: p[2] ? 'tube' : 'ring', n: p[3] }, join: p[4] ? 'join' : 'spiral', stuff: p[5], flip: !!p[6], pair: !!p[7], pos: p[8], rot: p[9], rows: arr(p[10], 200).map(r => unpackRow(r, look)), border: Array.isArray(p[11]) ? { n: p[11][0], c: p[11][1] } : null, attach: p[12] ? 'crochet' : null, to: p[13] })),
+    parts: arr(a[8], MOST.parts).map(p => ({ name: p[0], mode: p[1] === 1 ? 'flat' : 'round', form: p[1] === 2 ? 'square' : p[1] === 3 ? 'disc' : 'round', start: { type: p[2] === 1 ? 'tube' : 'ring', n: p[3], ch: p[2] }, join: p[4] ? 'join' : 'spiral', stuff: p[5], flip: !!p[6], pair: !!p[7], pos: p[8], rot: p[9], rows: arr(p[10], 200).map(r => unpackRow(r, look)), border: Array.isArray(p[11]) ? { n: p[11][0], c: p[11][1] } : null, attach: p[12] ? 'crochet' : null, to: p[13] })),
     bg: '#' + a[9],
   });
 }

@@ -24,9 +24,10 @@ export function pageText(node) {
     if (n.nodeType === 3) { out += n.nodeValue.replace(/\s+/g, ' '); return; } if (n.nodeType !== 1) return;
     const tag = n.tagName.toUpperCase(); if (SKIP.has(tag) || /\bcomments?(?:-area|-list|-respond)?\b/i.test(n.id || '')) return;
     if (tag === 'BR') { out += '\n'; return; } const block = BLOCK.has(tag);
+    if (tag === 'TD' || tag === 'TH') { const t = n.textContent; if (t.length < 700 && (t.match(/\b(?:rounds?|rnds?|rows?) ?\d+ ?[:.]/gi) || []).length < 2) { const keep = out; out = ''; for (const c of n.childNodes) walk(c); out = `${keep}${out.replace(/\s+/g, ' ').trim()}\t`; return; } }
     if (block) out += '\n'; for (const c of n.childNodes) walk(c); if (block) out += '\n'; else if (tag === 'TD' || tag === 'TH') out += ' ';
   };
-  walk(node); return out.replace(/[ \t\u00a0]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  walk(node); return out.replace(/[ \u00a0]+/g, ' ').replace(/[ \t]*\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
 async function get(url, ms, headers) {

@@ -42,7 +42,8 @@ export function compilePart(part, sm, budget = MAX_LEGS) {
   const first = part.rows.find(r => !r.loop);
   const base = { no: 0, item: -1, count: start.n, avail: 0, used: 0, h: start.type === 'ring' ? 0 : 0.4, legs: [], tops: Array(start.n).fill(1), c: first?.c ?? 0, tokens: [] };
   if (start.type !== 'ring') for (let j = 0; j < start.n; j++) base.legs.push({ a: j + 0.5, b: j + 0.5, base: 'ch', c: base.c, t: 1, wide: 1, own: true });
-  yarn[base.c] = start.type === 'ring' ? 12 : start.n * BASES.ch.yarn;
+  else if (start.ch) for (let j = 0; j < start.ch; j++) { const b = ((j + 0.5) * start.n) / start.ch; base.legs.push({ a: b, b, base: 'ch', c: base.c, t: 1, wide: start.n / start.ch, own: true }); }
+  yarn[base.c] = start.type === 'ring' && !start.ch ? 12 : (start.ch || start.n) * BASES.ch.yarn;
   const rows = [base];
   let total = base.legs.length, truncated = false;
 
@@ -77,6 +78,13 @@ export function compilePart(part, sm, budget = MAX_LEGS) {
     r.h = Math.max(0.4, ...heights);
     r.tops = heights.map(h => (h ? Math.min(1, h / r.h) : 1));
     for (const l of r.legs) l.t = l.h ? Math.min(1, l.h / r.h) : 1;
+    // chains hang between the stitches beside them, so they are as high as the taller of those two, not the tallest stitch of the round
+    const main = r.legs.filter(l => !l.deco), N0 = main.length, turns = part.mode !== 'flat';
+    if (main.some(l => l.h)) for (let x = 0; x < N0; x++) if (main[x].base === 'ch' && (x === 0 || main[x - 1].base !== 'ch')) {
+      let y = x; while (y < N0 && main[y].base === 'ch') y++;
+      const wrap = turns ? main.find(l => l.h) : null, back = turns ? main.findLast(l => l.h) : null, t = Math.max((main[x - 1] || back)?.t || 0, (main[y] || wrap)?.t || 0) || 1;
+      for (let z = x; z < y; z++) { main[z].t = t; if (!heights[Math.floor(main[z].b)]) r.tops[Math.floor(main[z].b)] = t; }
+    }
     total += r.legs.length;
     const R = part.mode === 'flat' ? 'Row' : 'Round';
     const seen = issues.some(x => x.item === e.item);
@@ -123,7 +131,7 @@ const TAU = Math.PI * 2;
 
 function roundProfile(comp, part, { w, h }) {
   const square = part.form === 'square', disc = part.form === 'disc', lies = square || disc, edge = square ? 8 : TAU, n = comp.rows.length;
-  const r = [part.start.type === 'ring' ? w * 0.22 : (comp.rows[0].count * w) / TAU], y = [0], target = [r[0]], len = [0], excess = [1];
+  const r = [part.start.type === 'ring' ? Math.max(w * 0.22, ((part.start.ch || 0) * w * 0.7) / TAU) : (comp.rows[0].count * w) / TAU], y = [0], target = [r[0]], len = [0], excess = [1];
   const pull = comp.rows.map(pullOf);
   for (let i = 1; i < n; i++) {
     const R = comp.rows[i], H = R.h * h, p = r[i - 1]; let tr = Math.max(w * 0.2, (R.count * w * pull[i]) / TAU);
@@ -221,7 +229,7 @@ function layoutRound(comp, part, u) {
     for (const L of R.legs) {
       const s = L.pl && spot(L, w), B = at(i, L.b / N, L.t, s ? s.top : 0);
       let A;
-      if (L.own || !i) { A = i ? at(i, L.b / N, L.base === 'ch' ? Math.max(0, 1 - 0.4 / R.h) : 0) : { p: B.p.slice(), n: B.n }; if (!i) A.p[1] -= 0.4 * u.h * sign; }
+      if (L.own || !i) { A = i ? at(i, L.b / N, L.base === 'ch' ? Math.max(0, 1 - 0.4 / R.h) : 0) : { p: B.p.slice(), n: B.n }; if (!i && part.start.type === 'ring') { const k = Math.max(0.35, 1 - (0.45 * w) / P.r[0]); A.p = P.square || P.disc ? [B.p[0] * k, B.p[1] * k, B.p[2]] : [B.p[0] * k, B.p[1], B.p[2] * k]; } else if (!i) A.p[1] -= 0.4 * u.h * sign; }
       else if (i === 1 && part.start.type === 'ring') A = at(0, L.b / N - phase[0] + phase[1], 1);
       else if (s) { const T = comp.rows[L.row]; A = !L.row && part.start.type === 'ring' ? at(0, L.b / N - phase[0] + phase[i], 1, s.foot) : at(L.row, L.q / (T.count || 1), s.t * (T.tops[Math.floor(L.q) % (T.count || 1)] ?? 1), s.foot); }
       else A = at(i - 1, L.a / M, pr.tops[Math.floor(L.a) % M] ?? 1);

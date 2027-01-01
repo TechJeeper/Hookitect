@@ -82,7 +82,7 @@ export function chartSvg(comp, part, colors, { hi = [], gauge = { st: 16, rows: 
     return wrap(-W / 2 - side, -y - 16, W + side * 2, y + 44, font);
   }
   // Radii grow with the stitch height, or wider when a round needs the space
-  let r = part.start.type === 'ring' ? (part.form === 'square' ? 8 + rows[1 % rows.length].count * 0.45 : 8) : (rows[0].count * U) / 6.283; const Rr = [r], sq = part.form === 'square', round = sq ? 8 : 6.283;
+  let r = part.start.type === 'ring' ? Math.max((part.start.ch || 0) * U * 0.15, part.form === 'square' ? 8 + rows[1 % rows.length].count * 0.45 : 8) : (rows[0].count * U) / 6.283; const Rr = [r], sq = part.form === 'square', round = sq ? 8 : 6.283;
   for (let i = 1; i < rows.length; i++) { r = Math.max(r + Math.max(0.8, rows[i].h) * U, Math.min((rows[i].count * U * 0.72) / round, r + rows[i].h * U * 2.5)); Rr.push(r); }
   ext = r + 26; const font = Math.max(9, ext * 0.052), corner = rows.map(cornerAt), joined = part.join === 'join';
   // every round leaves a small gap where it starts, and its number goes there
@@ -94,7 +94,7 @@ export function chartSvg(comp, part, colors, { hi = [], gauge = { st: 16, rows: 
     const v = q * 2 - 1, [x, y] = [[1, v], [-v, 1], [-1, -v], [v, -1]][side]; return [x * rr, y * rr];
   };
   const startOf = i => { const R0 = Rr[i - 1], rr = (R0 + Rr[i]) / 2; return sq ? [(1 - corner[i] * 4) * 2 * rr - rr, -rr] : [0, -rr]; };
-  if (part.start.type === 'ring') rings += `<circle r="6"/>`;
+  if (part.start.type === 'ring' && !part.start.ch) rings += `<circle r="6"/>`;
   // Round pieces are drawn the way charts are printed: stitches evenly spaced, increases as a V and decreases as its opposite
     const room = Math.min(...rows.slice(1).map((_, i) => Rr[i + 1] - Rr[i])); // one spacing for the whole chart
   rows.forEach((row, i) => { const N = row.count || 1, M = rows[Math.max(0, i - 1)].count || 1;

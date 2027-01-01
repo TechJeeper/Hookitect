@@ -1,7 +1,7 @@
 import { STITCHES, stitchMap, abbrOf, nameOf, howOf, YARNS, METHODS, LOOKS, deriveCustom, describeCustom, BUILTIN, SPOTS, MAX_DOWN, canPlace, cleanPlace, useOf1 } from './stitches.js';
 import { parseSeq, statedCount, formatSeq, lookupFor, leaves, depthOf, MAX_DEPTH } from './notation.js';
 import { compilePart, layoutPart, shapeRow, squareRow, mainStitch, MAX_LEGS, unitSize, tally, borderOf } from './engine.js';
-import { encode, decode, backupFile, backupCode, readBackup, isBackup, newPart, pngWithText, codeFromPng, sanitize, unpack } from './codec.js';
+import { MOST, encode, decode, backupFile, backupCode, readBackup, isBackup, newPart, pngWithText, codeFromPng, sanitize, unpack } from './codec.js';
 import { TEMPLATES, SHAPES, SIZED, sizedShape, measure, isBlank } from './templates.js';
 import { analyse, buildPattern, toText, toHtml, jsonLd, dim, placeText } from './pattern.js';
 import { Stage } from './view3d.js';
@@ -11,6 +11,7 @@ import { initPwa } from './pwa.js';
 import { colorName, autoNamed } from './colors.js';
 import { cssBackdrop, paintBackdrop } from './backdrop.js';
 import { store } from './store.js';
+import { readRow } from './reader.js';
 import { THEMES, DEFAULT, MODES, applyTheme, themeOf, modeOf, stageOf, onDevice } from './themes.js';
 import { $, h, svg, I, pop, fitPop, closePop, dialog, toast, hush, tap, stepper, download, copy, slug } from './ui.js';
 
@@ -174,11 +175,11 @@ function addShape(id) {
   const s = SHAPES.find(x => x.id === id), p = shapeNow(id), names = D().parts.map(x => x.name); let n = p.name, k = 2; while (names.includes(n)) n = `${p.name} ${k++}`; p.name = n;
   const l = layoutPart(compilePart(p, sm), p, D().gauge), box = stage?.box, w = (l.size.d ?? l.size.w) / 2;
   const fresh = isBlank(D()); if (box && !box.isEmpty()) p.pos = [box.max.x + w + 1.5, Math.max(0, box.min.y), 0];
-  if (D().parts.length >= 16) return toast('A design can have up to 16 parts.');
+  if (D().parts.length >= MOST.parts) return toast(`A design can have up to ${MOST.parts} parts.`);
   commit(d => { if (fresh) d.parts = [p]; else d.parts.push(p); }); ui.part = D().parts.length - 1; ui.row = 0; ui.fresh = true; refresh({ frame: true }); $('#rows').scrollTop = 0; toast(fresh ? `${n} added` : `${n} added beside what you have. Use Move to place it, or Undo to take it away.`);
 }
 function addEmpty() {
-  if (D().parts.length >= 16) return toast('A design can have up to 16 parts.'); const box = stage?.box, names = D().parts.map(p => p.name); let k = D().parts.length + 1; while (names.includes(`Part ${k}`)) k++;
+  if (D().parts.length >= MOST.parts) return toast(`A design can have up to ${MOST.parts} parts.`); const box = stage?.box, names = D().parts.map(p => p.name); let k = D().parts.length + 1; while (names.includes(`Part ${k}`)) k++;
   commit(d => d.parts.push(newPart({ name: `Part ${k}`, stuff: 0.5, pos: box && !box.isEmpty() ? [box.max.x + 3, Math.max(0, box.min.y), 0] : [0, 0, 0] }))); select(D().parts.length - 1, 0);
 }
 const fixes = {
@@ -186,7 +187,10 @@ const fixes = {
     if (single) return ['Fill the ' + roundWord(), d => { row(d, iss.item).seq[0].n = 0; }];
     return [`Add ${iss.n} ${ab(mainStitch(r))}`, d => row(d, iss.item).seq.push({ s: mainStitch(r), n: iss.n })]; },
   over(iss) { const r = P().rows[iss.item]; if (r.loop) return null;
-    return ['Make it fit', d => { const q = row(d, iss.item), k = q.seq.findLastIndex(t => t.n > 0); if (!q.seq.some(t => t.n === 0) && k >= 0) { q.seq[k].n = 0; const c = compilePart(d.parts[ui.part], stitchMap(d)); if (!c.issues.some(x => x.item === iss.item)) return; } q.seq = [{ s: mainStitch(r), n: 0 }]; }]; },
+    return ['Make it fit', d => { const q = row(d, iss.item); if (q.note) q.note = q.note.replace(/^(?:Check|Approximate): (?:Needs|Leaves|Doesn)[^\n]*\n/, ''); const good = () => !compilePart(d.parts[ui.part], stitchMap(d)).issues.some(x => x.item === iss.item);
+      // the same number of increases or decreases, spread over the stitches there are
+      if (q.seq.length === 1 && q.seq[0].g && q.seq[0].n && !leaves(q.seq).some(t => t.p || t.s === 'ch' || t.s === 'sk')) { let use = 0, out = 0; for (const t of q.seq[0].g) { if (t.g) { use = 0; out = 0; break; } const s = sm.get(t.s); use += s.use * (t.n || 1); out += s.out.length * (t.n || 1); } const by = (out - use) * q.seq[0].n, n = countBefore(iss.item), was = q.seq; if (by && n + by > 2 && Math.abs(by) <= n) { q.seq = shapeRow(n, by, mainStitch(r)); if (good()) return; q.seq = was; } }
+      const k = q.seq.findLastIndex(t => t.n > 0); if (!q.seq.some(t => t.n === 0) && k >= 0) { q.seq[k].n = 0; const c = compilePart(d.parts[ui.part], stitchMap(d)); if (!c.issues.some(x => x.item === iss.item)) return; } q.seq = [{ s: mainStitch(r), n: 0 }]; }]; },
   empty(iss) { return P().rows[iss.item].loop ? null : ['Add stitches', d => { row(d, iss.item).seq = [{ s: 'sc', n: 0 }]; }]; },
 };
 const issueText = iss => iss.text;
@@ -204,7 +208,8 @@ function partPop(a) {
   const under = () => D().parts.slice(0, i).findLast(x => !x.pair) || D().parts[0], work = p.mode === 'flat' ? 'flat' : p.form;
   pop(a, 'Part settings', h('input', { value: p.name, 'aria-label': 'Part name', maxlength: 40, onchange: e => set(q => { q.name = e.target.value; }) }),
     sel('Worked', [['round', 'In rounds'], ['disc', 'As a flat circle'], ['square', 'As a square'], ['flat', 'Back and forth']], work, v => set(q => { const key = m => `${store.id}/${i}/${m}`; before.set(key(work), { start: q.start, border: q.border, join: q.join, stuff: q.stuff }); const had = before.get(key(v)); q.mode = v === 'flat' ? 'flat' : 'round'; q.form = v === 'flat' ? 'round' : v; q.start = v === 'flat' ? { type: 'chain', n: 20 } : { type: 'ring', n: v === 'square' ? 12 : 6 }; if (v === 'square') q.join = 'join'; if (v !== 'flat') delete q.border; if (had) { Object.assign(q, structuredClone(had)); if (!had.border) delete q.border; } })),
-    p.mode === 'round' && sel('Starts with', [['ring', 'Magic ring'], ['tube', 'Joined chain']], p.start.type, v => set(q => { q.start = { type: v, n: v === 'ring' ? 6 : 24 }; })),
+    p.mode === 'round' && sel('Starts with', BEGIN, beginOf(p), v => set(q => { beginAs(q, v); })),
+    p.start.ch && h('div', { class: 'line' }, h('span', {}, 'Chains in the ring'), stepper('Chains in the ring', p.start.ch, 3, 40, n => set(q => { q.start.ch = n; }))),
     h('div', { class: 'line' }, h('span', {}, 'Starting stitches'), stepper('Starting stitches', p.start.n, LEAST[p.start.type], 400, n => set(q => { q.start.n = n; }))),
     p.mode === 'round' && [sel('Rounds', [['spiral', 'Continuous spiral'], ['join', 'Joined each time']], p.join, v => set(q => { q.join = v; })),
       p.form === 'round' && h('label', {}, 'Stuffing', h('input', { type: 'range', min: 0, max: 1, step: 0.05, value: p.stuff, onchange: e => set(q => { q.stuff = +e.target.value; }) })), p.form === 'round' && check('Start at the top', 'flip', 'For hats, caps and heads worked downwards')],
@@ -213,9 +218,10 @@ function partPop(a) {
     i > 0 && sel('Attached by', [['sew', 'Sewing'], ['crochet', 'Crocheting edges together']], p.attach || 'sew', v => set(q => { if (v === 'crochet') q.attach = v; else delete q.attach; })),
     i > 0 && sel('Attached to', [['', 'Nearest part'], ...D().parts.map((x, k) => [String(k), x.name]).filter((x, k) => k !== i)], p.to == null ? '' : String(p.to), v => set(q => { if (v) q.to = +v; else delete q.to; })),
     i > 0 && !p.pair && stage && btn(`Sit it on top of ${under().name}`, () => { closePop(); const a = stage.boxOf(D().parts.indexOf(under())), b = stage.boxOf(i); if (a.isEmpty() || b.isEmpty()) return; commit(d => { const q = d.parts[i].pos; q[0] += (a.min.x + a.max.x - b.min.x - b.max.x) / 2; q[2] += (a.min.z + a.max.z - b.min.z - b.max.z) / 2; q[1] += a.max.y - b.min.y - Math.min(a.max.y - a.min.y, b.max.y - b.min.y) * 0.1; }); }),
+    D().parts[i + 1] && D().parts[i + 1].mode === p.mode && btn(`Add the ${roundWord()}s of ${D().parts[i + 1].name} to the end of this part`, () => { closePop(); const gone = D().parts[i + 1].name; commit(d => { const [q] = d.parts.splice(i + 1, 1); if (q.rows[0]?.note) q.rows[0].note = q.rows[0].note.replace(/^Check: The count goes from[^\n]*\n/, ''); d.parts[i].rows.push(...q.rows); d.parts[i].rows.length = Math.min(d.parts[i].rows.length, MOST.rows); d.parts.forEach(x => { if (x.to === i + 1) x.to = i; else if (x.to > i + 1) x.to--; }); }); toast(`${gone} joined to ${p.name}. Undo takes it apart again.`); }),
     check('Make a mirrored pair', 'pair', 'Ears, arms and legs'),
     studio() && [['Position, cm', 'pos', 200], ['Rotation, degrees', 'rot', 360]].map(([l, k, lim]) => h('div', {}, h('span', {}, l), h('div', { class: 'line' }, ['x', 'y', 'z'].map((ax, j) => h('label', { css: { flex: '1', 'font-size': '13px' } }, ax, h('input', { type: 'number', step: k === 'pos' ? 0.5 : 5, value: p[k][j], 'aria-label': `${l} ${ax}`, css: { width: '100%' }, onchange: e => set(q => { q[k][j] = Math.max(-lim, Math.min(lim, +e.target.value || 0)); }) })))))),
-    h('div', { class: 'line' }, btn('Duplicate', () => { closePop(); if (D().parts.length >= 16) return toast('A design can have up to 16 parts.'); commit(d => { const c = structuredClone(d.parts[i]); c.name = (c.name + ' copy').slice(0, 40); c.pos[0] += 6; d.parts.forEach(x => { if (x.to > i) x.to++; }); if (c.to > i) c.to++; d.parts.splice(i + 1, 0, c); }); select(i + 1, 0); }), D().parts.length > 1 && btn('Delete part', () => { closePop(); commit(d => { d.parts.splice(i, 1); d.parts.forEach(x => { if (x.to === i) delete x.to; else if (x.to > i) x.to--; }); }); toast('Part deleted. Undo brings it back.'); }, 'danger'))).classList.add('sheet');
+    h('div', { class: 'line' }, btn('Duplicate', () => { closePop(); if (D().parts.length >= MOST.parts) return toast(`A design can have up to ${MOST.parts} parts.`); commit(d => { const c = structuredClone(d.parts[i]); c.name = (c.name + ' copy').slice(0, 40); c.pos[0] += 6; d.parts.forEach(x => { if (x.to > i) x.to++; }); if (c.to > i) c.to++; d.parts.splice(i + 1, 0, c); }); select(i + 1, 0); }), D().parts.length > 1 && btn('Delete part', () => { closePop(); commit(d => { d.parts.splice(i, 1); d.parts.forEach(x => { if (x.to === i) delete x.to; else if (x.to > i) x.to--; }); }); toast('Part deleted. Undo brings it back.'); }, 'danger'))).classList.add('sheet');
 }
 
 // ---------- rows ----------
@@ -262,9 +268,10 @@ function rowPop(a, i) {
   const r = P().rows[i], done = fn => () => { closePop(); fn(); }, rows = d => d.parts[ui.part].rows;
   pop(a, r.loop ? 'Repeat' : `This ${roundWord()}`,
     !r.loop && [h('div', { class: 'line wrap' }, D().colors.map((c, k) => h('button', { class: 'sw', title: c.name, 'aria-label': `Use ${c.name}`, 'aria-pressed': String(r.c === k), css: { background: c.hex }, onclick: done(() => setColor(i, k)) }))),
-      h('input', { value: r.note, placeholder: 'Note for the maker', 'aria-label': 'Note for the maker', maxlength: 200, onchange: e => commit(d => { row(d, i).note = e.target.value; }) }),
-      btn('Type it as shorthand', done(() => { ui.row = i; ui.typing = i; renderRows(); $('.code')?.focus(); })), btn('Spread stitches evenly around', done(() => addGroup(i)), '', { disabled: r.seq.some(t => t.g) || !r.seq.length })],
+      h(r.note.length > 60 ? 'textarea' : 'input', { value: r.note, rows: 3, class: 'rnote', placeholder: 'Note for the maker', 'aria-label': 'Note for the maker', maxlength: MOST.note, onchange: e => commit(d => { row(d, i).note = e.target.value; }) }),
+      btn('Type it out', done(() => { ui.row = i; ui.typing = i; renderRows(); $('.code')?.focus(); })), btn('Spread stitches evenly around', done(() => addGroup(i)), '', { disabled: r.seq.some(t => t.g) || !r.seq.length })],
     btn('Duplicate', done(() => { ui.row = i + 1; commit(d => rows(d).splice(i + 1, 0, structuredClone(rows(d)[i]))); })),
+    !r.loop && btn(`Add a ${roundWord()} above`, done(() => addRow('even', i))),
     h('div', { class: 'line' }, btn('Move up', done(() => moveRow(i, i - 1)), '', { disabled: !i }), btn('Move down', done(() => moveRow(i, i + 2)), '', { disabled: i === P().rows.length - 1 })), btn('Delete', done(() => delRow(i)), 'danger'));
 }
 const delRow = i => { const w = roundWord(); commit(d => d.parts[ui.part].rows.splice(i, 1)); toast(`${w[0].toUpperCase() + w.slice(1)} deleted. Undo brings it back.`); };
@@ -273,9 +280,12 @@ function moveRow(from, to) { if (to === from || to === from + 1) return; const a
 const chips = (list, i, up = []) => list.map((t, k) => { const at = [...up, k]; return t.g ? h('div', { class: 'grp', role: 'group', 'aria-label': `Repeat ${t.n ? `${t.n} times` : P().mode === 'flat' ? 'across' : 'around'}`, 'data-group': at.join('.'), 'data-tok': k }, chips(t.g, i, at), h('button', { class: 'gn', 'aria-label': `Change repeat${t.n ? `, ${t.n} times` : ''}`, onclick: e => { ui.row = i; grpPop(e.currentTarget, i, at); } }, t.n ? `× ${t.n}` : P().mode === 'flat' ? 'across' : 'around')) : chip(t, i, at); });
 // Shorthand that couldn't be read stays on its row until it is fixed or cleared
 const badAt = i => (ui.bad?.part === ui.part && ui.bad.row === i && ui.bad.seq === JSON.stringify(P().rows[i]?.seq) ? ui.bad : null);
+// A round starts in a magic ring, in a small ring of chains, or on a long chain joined into a loop
+const BEGIN = [['ring', 'Magic ring'], ['loop', 'Chain ring'], ['tube', 'Long joined chain']], beginOf = p => (p.start.ch ? 'loop' : p.start.type), beginAs = (q, v) => { const n = q.start.type === 'ring' ? q.start.n : 6; q.start = v === 'tube' ? { type: 'tube', n: 24 } : { type: 'ring', n, ...(v === 'loop' ? { ch: 4 } : {}) }; };
+const TOCHECK = /^(?:Check|Approximate): [^\n]*\n/; // how imported rows that need a look begin their note
 function renderRows() {
   const p = P(), comp = comps[ui.part], R = p.mode === 'flat' ? 'Row' : 'Rnd', box = $('#rows'), keep = box.scrollTop, focus = document.activeElement?.closest?.('[data-row]')?.dataset.row;
-  const start = h('div', { class: 'row', css: { '--c': D().colors[p.rows[0]?.c ?? 0]?.hex } }, h('div', { class: 'rh' }, h('span', { class: 'no', css: { 'padding-left': '8px' } }, 'Start'), h('span', {}, p.start.type === 'ring' ? 'Magic ring' : p.start.type === 'tube' ? 'Joined chain' : 'Foundation chain'), h('span', { class: 'ct' }), !(p.start.type === 'ring' && p.rows[0]?.seq?.length && !p.rows[0].seq.some(t => t.n === 0)) && stepper('Starting stitches', p.start.n, LEAST[p.start.type], 400, n => commit(d => { d.parts[ui.part].start.n = n; }))));
+  const start = h('div', { class: 'row', css: { '--c': D().colors[p.rows[0]?.c ?? 0]?.hex } }, h('div', { class: 'rh' }, h('span', { class: 'no', css: { 'padding-left': '8px' } }, 'Start'), p.mode === 'flat' ? h('span', {}, 'Foundation chain') : h('select', { class: 'begin', 'aria-label': 'How the first round starts', onchange: e => commit(d => { beginAs(d.parts[ui.part], e.target.value); }) }, BEGIN.map(([v, t]) => h('option', { value: v, selected: v === beginOf(p) }, t))), h('span', { class: 'ct' }), !(p.start.type === 'ring' && p.rows[0]?.seq?.length && !p.rows[0].seq.some(t => t.n === 0)) && stepper('Starting stitches', p.start.n, LEAST[p.start.type], 400, n => commit(d => { d.parts[ui.part].start.n = n; }))), p.start.ch && h('div', { class: 'lane' }, 'Chain', stepper('Chains in the ring', p.start.ch, 3, 40, n => commit(d => { d.parts[ui.part].start.ch = n; })), 'and join, then work into the ring'));
   const span = (i, r) => { const q = comp.rows.filter(x => x.item >= i - r.loop && x.item < i).map(x => x.no); return q.length ? ` (${R}${q.length > 1 ? 's' : ''} ${q[0]}${q.length > 1 ? `–${q.at(-1)}` : ''})` : ''; };
   const cards = p.rows.map((r, i) => {
     const mine = comp.rows.filter(x => x.item === i), a = mine[0], z = mine.at(-1), prev = a ? comp.rows[a.no - 1].count : 0, delta = z && a.no !== 1 ? tally(z).sts - (tally(comp.rows[a.no - 1]).sts) : 0;
@@ -289,8 +299,8 @@ function renderRows() {
         ibtn('dots', 'More', e => rowPop(e.currentTarget, i), 'mini')),
       r.loop ? h('div', { class: 'lane' }, 'Work the last', stepper('Entries to repeat', r.loop, 1, 20, n => commit(d => { row(d, i).loop = n; })), `${r.loop === 1 ? 'entry' : 'entries'}${span(i, r)} again,`, stepper('Extra times', r.x, 1, 200, n => setTimes(i, n)), r.x === 1 ? 'more time' : 'more times')
         : h('div', { class: 'lane', 'data-lane': i }, chips(r.seq, i), !r.seq.length && h('span', { css: { color: 'var(--dim)' } }, 'Drop stitches here')),
-      typing && h('input', { class: 'code', value: bad?.text ?? formatSeq(r.seq, ab), 'aria-invalid': bad && 'true', 'aria-label': 'Shorthand', spellcheck: 'false', placeholder: '[5 sc, inc] *', onkeydown: e => { if (e.key === 'Enter') { e.target.blur(); document.querySelector(`[data-row="${i}"] .code`)?.focus(); } }, onchange: e => { const text = e.target.value; ui.bad = null; if (!text.trim() && r.seq.length) { e.target.value = formatSeq(r.seq, ab); err.hidden = true; e.target.removeAttribute('aria-invalid'); return; } try { const seq = parseSeq(e.target.value, lookupFor(sm, D().terms)); if (JSON.stringify(seq).includes('"c":') && leaves(seq).some(t => t.c >= D().colors.length)) throw new Error('That color letter isn’t in your yarn list.'); err.hidden = true; e.target.removeAttribute('aria-invalid'); const n = statedCount(text); ui.said = n == null ? null : { part: ui.part, row: i, n, seq: JSON.stringify(seq) }; if (!commit(d => { row(d, i).seq = seq; })) { e.target.value = formatSeq(seq, ab); if (n != null) setTimeout(renderRows); } } catch (x) { err.textContent = x.message; err.hidden = false; e.target.setAttribute('aria-invalid', 'true'); ui.bad = { part: ui.part, row: i, text, msg: x.message, seq: JSON.stringify(r.seq) }; } } }), typing && err,
-      r.note && h('p', { class: 'note' }, r.note), off && h('div', { class: 'issue' }, h('span', {}, `You typed ${said.n} stitches, but this ${roundWord()} makes ${tally(a).sts}. Check it, or carry on.`), btn('Dismiss', () => { ui.said = null; renderRows(); })), iss && h('div', { class: 'issue' }, h('span', {}, issueText(iss)), fix && btn(fix[0], () => commit(fix[1]))), ruffle && h('div', { class: 'issue' }, h('span', {}, 'This will ruffle: more stitches than it needs to lie flat.')), cornerless && h('div', { class: 'issue' }, h('span', {}, 'No corners in this round, so the edges will curl up.'), squareRow(p.rows[i - 1], prev, mainStitch(r)) && btn('Add corners', () => commit(d => { row(d, i).seq = squareRow(p.rows[i - 1], prev, mainStitch(r)); }))));
+      typing && h('textarea', { class: 'code', rows: Math.min(6, Math.ceil((bad?.text ?? formatSeq(r.seq, ab)).length / 36) || 1), value: bad?.text ?? formatSeq(r.seq, ab), 'aria-invalid': bad && 'true', 'aria-label': 'Shorthand', spellcheck: 'false', placeholder: '[5 sc, inc] *', onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); document.querySelector(`[data-row="${i}"] .code`)?.focus(); } }, onchange: e => { const text = e.target.value; ui.bad = null; if (!text.trim() && r.seq.length) { e.target.value = formatSeq(r.seq, ab); err.hidden = true; e.target.removeAttribute('aria-invalid'); return; } try { let seq, own = null, begins = 0; try { seq = parseSeq(e.target.value, lookupFor(sm, D().terms)); } catch (x) { const at = a ? a.no - 1 : 0, opens = !i && p.start.type === 'ring', said = readRow(text, { first: opens, n: comp.rows[at]?.count || p.start.n, row: comp.rows[at], mode: p.mode, custom: D().custom, terms: D().terms }); if (!said) throw x; seq = said.seq; own = said.custom; begins = said.start; } if (JSON.stringify(seq).includes('"c":') && leaves(seq).some(t => t.c >= D().colors.length)) throw new Error('That color letter isn’t in your yarn list.'); err.hidden = true; e.target.removeAttribute('aria-invalid'); const n = statedCount(text); ui.said = n == null ? null : { part: ui.part, row: i, n, seq: JSON.stringify(seq) }; if (!commit(d => { if (own) d.custom = own; if (begins) d.parts[ui.part].start.n = begins; const q = row(d, i); q.seq = seq; if (q.note) q.note = q.note.replace(TOCHECK, ''); })) { e.target.value = formatSeq(seq, ab); if (n != null) setTimeout(renderRows); } } catch (x) { err.textContent = x.message; err.hidden = false; e.target.setAttribute('aria-invalid', 'true'); ui.bad = { part: ui.part, row: i, text, msg: x.message, seq: JSON.stringify(r.seq) }; } } }), typing && err,
+      r.note && (TOCHECK.test(r.note) ? h('div', { class: 'note chk' }, h('p', {}, r.note), btn('Mark as checked', () => commit(d => { const q = row(d, i); q.note = q.note.replace(TOCHECK, ''); }), 'small')) : h('p', { class: 'note' }, r.note)), off && h('div', { class: 'issue' }, h('span', {}, `You typed ${said.n} stitches, but this ${roundWord()} makes ${tally(a).sts}. Check it, or carry on.`), btn('Dismiss', () => { ui.said = null; renderRows(); })), iss && h('div', { class: 'issue' }, h('span', {}, issueText(iss)), fix && btn(fix[0], () => commit(fix[1]))), ruffle && h('div', { class: 'issue' }, h('span', {}, 'This will ruffle: more stitches than it needs to lie flat.')), cornerless && h('div', { class: 'issue' }, h('span', {}, 'No corners in this round, so the edges will curl up.'), squareRow(p.rows[i - 1], prev, mainStitch(r)) && btn('Add corners', () => commit(d => { row(d, i).seq = squareRow(p.rows[i - 1], prev, mainStitch(r)); }))));
   });
   if (!p.rows.length && p.start.type === 'ring') { // nothing here yet: offer the ways to begin
     const go = (label, sub, fn) => h('button', { class: 'block', onclick: () => { ui.row = 0; commit(d => fn(d.parts[ui.part])); } }, h('span', {}, h('b', {}, label), h('small', {}, sub))), one = (s, n) => [{ seq: [{ s, n }], c: 0, x: 1, note: '' }];
@@ -300,7 +310,8 @@ function renderRows() {
   }
   const z = layouts[ui.part].l.size, squat = p.mode === 'round' && p.form === 'round' && p.start.type === 'ring' && p.stuff > 0.25 && comp.rows.length > 5 && comp.rows.at(-1).count <= 8 && z.h < z.d * 0.72;
   const bd = p.border && borderOf(comp, p, D().gauge), bcard = bd ? h('div', { class: 'row', css: { '--c': D().colors[bd.c].hex } }, h('div', { class: 'rh' }, h('span', { class: 'no', css: { 'padding-left': '8px' } }, 'Border'), h('span', { class: 'ct' }, `${bd.rounds.at(-1)} sts`), stepper('Rounds of border', bd.rounds.length, 0, 10, n => commit(d => { const q = d.parts[ui.part]; if (n) q.border.n = n; else delete q.border; })), ibtn('dots', 'Border settings', () => partPop($('#parts .mini')), 'mini'))) : '';
-  box.replaceChildren(start, ...cards, bcard, squat && h('p', { class: 'note', css: { margin: '2px 6px 10px' } }, 'This closes up flatter than a ball. For a rounder one, add even rounds in the middle.') || '', btn(`+ Add a ${roundWord()}`, () => addRow('grow'), 'add')); box.scrollTop = keep;
+  const todo = D().parts.flatMap((q, k) => q.rows.map((r, i) => (TOCHECK.test(r.note || '') ? [k, i] : null)).filter(Boolean)), next = () => { const [k, i] = todo.find(([k, i]) => k > ui.part || (k === ui.part && i > ui.row)) || todo[0]; select(k, i); reveal(i); };
+  box.replaceChildren(todo.length ? h('div', { class: 'todo' }, h('span', {}, `${todo.length} imported ${todo.length > 1 ? 'rows' : 'row'} to check`), btn('Go to next', next)) : '', start, ...cards, bcard, squat && h('p', { class: 'note', css: { margin: '2px 6px 10px' } }, 'This closes up flatter than a ball. For a rounder one, add even rounds in the middle.') || '', btn(`+ Add a ${roundWord()}`, () => addRow('grow'), 'add')); box.scrollTop = keep;
   if (focus != null && !box.contains(document.activeElement) && document.activeElement === document.body) document.querySelector(`[data-row="${focus}"] .grip`)?.focus({ preventScroll: true });
 }
 
@@ -339,7 +350,7 @@ let drawn = 0;
 function setStep(n) { const N = legsOf().length; ui.step = n >= N ? null : n; stage?.progress(ui.part, ui.step); renderPlay(); mark(); if (ui.view === 'chart' && (ui.step == null || performance.now() - drawn > (N > 4000 ? 600 : 90))) { renderChart(); drawn = performance.now(); } }
 function play() {
   playing = !playing; if (playing && ui.step == null) ui.step = 0; renderPlay(); let last = performance.now(), acc = ui.step || 0;
-  const tick = t => { if (!playing) return; const N = legsOf().length; acc += (t - last) / 1000 * Math.max(14, N / 22); last = t; if (acc >= N) { playing = false; setStep(N); return; } setStep(Math.floor(acc)); requestAnimationFrame(tick); }; if (playing) requestAnimationFrame(tick);
+  const tick = t => { if (!playing) return; const N = legsOf().length; acc += Math.max(0, t - last) / 1000 * Math.max(14, N / 22); last = t; if (acc >= N) { playing = false; setStep(N); return; } setStep(Math.floor(acc)); requestAnimationFrame(tick); }; if (playing) requestAnimationFrame(tick);
 }
 
 // ---------- drag targets ----------
@@ -506,10 +517,12 @@ function detailsDialog() {
 }
 
 // ---------- settings ----------
-function look(k, v) { store.setPref(k, v); applyTheme(store.prefs); thumbs.clear(); refresh(); }
+let relook; function look(k, v) { store.setPref(k, v); applyTheme(store.prefs); thumbs.clear(); cancelAnimationFrame(relook); relook = requestAnimationFrame(() => { relook = requestAnimationFrame(() => refresh()); }); }
 function settingsDialog() {
   const tick = () => { const s = svg(I.check); s.setAttribute('class', 'tick'); return s; }, now = store.prefs.look || 'auto', themes = h('div', { class: 'themes' });
-  const minis = () => { const m = modeOf(store.prefs); themes.replaceChildren(...[...THEMES].sort((a, b) => (b.id === DEFAULT) - (a.id === DEFAULT)).map(t => h('label', { class: 'theme' }, h('input', { type: 'radio', name: 'theme', value: t.id, checked: t === themeOf(store.prefs), onchange: () => look('theme', t.id) }),
+  // a click always counts, even on the theme that already has the focus or the mark
+  const pick = t => { if (document.documentElement.dataset.theme !== t.id) look('theme', t.id); };
+  const minis = () => { const m = modeOf(store.prefs); themes.replaceChildren(...[...THEMES].sort((a, b) => (b.id === DEFAULT) - (a.id === DEFAULT)).map(t => h('label', { class: 'theme' }, h('input', { type: 'radio', name: 'theme', value: t.id, checked: t === themeOf(store.prefs), onclick: () => pick(t), onchange: () => pick(t) }),
     h('span', { class: 'mini-app', 'aria-hidden': 'true', css: Object.fromEntries(['card', 'stage', 'hot', 'dim', 'btn'].map(k => ['--a-' + k, t[m][k]])) }, h('i'), h('u'), h('i')), h('span', { class: 'nm' }, h('span', {}, t.name + ' ', t.id === DEFAULT && h('small', {}, 'Default')), tick())))); };
   minis(); onLook = minis;
   dialog('Settings', [h('fieldset', { class: 'set' }, h('legend', {}, 'Light or dark'), h('div', { class: 'modes' }, MODES.map(([id, name]) => h('label', {}, h('input', { type: 'radio', name: 'look', value: id, checked: now === id, onchange: () => { look('look', id); minis(); } }), tick(), name)))),

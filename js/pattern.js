@@ -82,7 +82,7 @@ export function buildPattern(design, analysis) {
   doc.sizes = sizes;
   // hats, tubes and other single open pieces keep their shape without stuffing
   const stuffs = design.parts.map((p, i) => p.mode === 'round' && p.form === 'round' && p.stuff > 0.25 && comps[i].rows.length > 4 && (isClosed(p, comps[i]) || design.parts.length > 1));
-  const stuffed = stuffs.some(Boolean), ring1 = design.parts.some(p => p.mode === 'round' && p.start.type === 'ring'), spiral = design.parts.some(p => p.mode === 'round' && p.join === 'spiral');
+  const stuffed = stuffs.some(Boolean), ring1 = design.parts.some(p => p.mode === 'round' && p.start.type === 'ring' && !p.start.ch), spiral = design.parts.some(p => p.mode === 'round' && p.join === 'spiral');
   const Y = YARNS[g.yarn];
   doc.sections.push({ title: 'Materials', items: [
     ...design.colors.map((c, i) => [c, A.yarn[i]]).filter(x => x[1] > 0.05).map(([c, m]) => `${Y.name} yarn (weight ${Y.id}) in ${c.name}: about ${Math.ceil(m * 1.1)} m / ${Math.ceil(m * 1.1 * 1.0936)} yd`),
@@ -93,6 +93,7 @@ export function buildPattern(design, analysis) {
   const how = { title: 'How to make the stitches', items: [] }; doc.sections.push(how);
   const notes = [], joined = design.parts.some(p => p.mode === 'round' && p.start.type === 'ring' && p.join === 'join');
   if (ring1) notes.push(`Magic ring: wrap the yarn around two fingers to make a loop and pull the working yarn through it. ${spiral && joined ? 'Chain 1, or work the starting chains if Round 1 gives them.' : joined ? 'Make the starting chains that Round 1 gives.' : 'Chain 1.'} Work Round 1 into the loop, then pull the short end to close it.`);
+  if (design.parts.some(p => p.start.ch)) notes.push('Chain ring: the slip stitch closes the chain into a small loop. Work Round 1 into the hole in the middle, around the chains, not into each chain.');
   if (spiral) notes.push('Work in a continuous spiral. Move a stitch marker to the first stitch of every round.');
   if (design.parts.some(p => p.join === 'join' || p.mode === 'flat')) notes.push('A chain at the start of a round or row only lifts you to the right height. It does not count as a stitch, so work your first stitch into the first stitch below it.');
   notes.push('[]', 'The number in parentheses at the end of a line is how many stitches you should have. The chains that start a round or row are not counted.');
@@ -120,7 +121,8 @@ export function buildPattern(design, analysis) {
     const st = p.start, c0 = comp.rows[1]?.c ?? 0;
     const intro = multi ? `With ${cname(c0)}, ` : '';
     let start;
-    if (st.type === 'ring') start = `${intro}make a magic ring.`;
+    if (st.ch) start = `${intro}ch ${st.ch}. ${T === 'UK' ? 'Ss' : 'Slst'} to the first ch to form a ring.`;
+    else if (st.type === 'ring') start = `${intro}make a magic ring.`;
     else if (st.type === 'tube') start = `${intro}ch ${st.n}. ${T === 'UK' ? 'Ss' : 'Slst'} to the first ch to form a ring, taking care not to twist it.`;
     else { const t = comp.rows[1] ? turnCh(comp.rows[1]) : 1; start = `${intro}ch ${st.n + t} (${st.n} for the foundation, ${t} to turn).`; }
     lines.push({ label: 'Start', text: start.charAt(0).toUpperCase() + start.slice(1), row: 0 });

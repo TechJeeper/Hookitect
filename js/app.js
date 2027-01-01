@@ -7,7 +7,7 @@ import { analyse, buildPattern, toText, toHtml, jsonLd, dim, placeText } from '.
 import { Stage } from './view3d.js';
 import { iconPath, chartSvg, legPath } from './chart.js';
 import { initDnd } from './dnd.js';
-import { initPwa } from './pwa.js';
+import { initPwa, VERSION } from './pwa.js';
 import { colorName, autoNamed } from './colors.js';
 import { cssBackdrop, paintBackdrop } from './backdrop.js';
 import { store } from './store.js';
@@ -526,7 +526,8 @@ function settingsDialog() {
     h('span', { class: 'mini-app', 'aria-hidden': 'true', css: Object.fromEntries(['card', 'stage', 'hot', 'dim', 'btn'].map(k => ['--a-' + k, t[m][k]])) }, h('i'), h('u'), h('i')), h('span', { class: 'nm' }, h('span', {}, t.name + ' ', t.id === DEFAULT && h('small', {}, 'Default')), tick())))); };
   minis(); onLook = minis;
   dialog('Settings', [h('fieldset', { class: 'set' }, h('legend', {}, 'Light or dark'), h('div', { class: 'modes' }, MODES.map(([id, name]) => h('label', {}, h('input', { type: 'radio', name: 'look', value: id, checked: now === id, onchange: () => { look('look', id); minis(); } }), tick(), name)))),
-    h('fieldset', { class: 'set' }, h('legend', {}, 'Theme'), themes), h('p', { class: 'sub', css: { margin: 0 } }, 'Saved on this device. Designs with a backdrop color of their own keep it. You can change that under Details.')], null, { w: 700, onclose: () => { onLook = null; } });
+    h('fieldset', { class: 'set' }, h('legend', {}, 'Theme'), themes), h('p', { class: 'sub', css: { margin: 0 } }, 'Saved on this device. Designs with a backdrop color of their own keep it. You can change that under Details.'),
+    h('p', { class: 'sub', id: 'version', css: { margin: '12px 0 0' } }, `Hookitect version ${VERSION}`)], null, { w: 700, onclose: () => { onLook = null; } });
 }
 let onLook = null; onDevice(() => { applyTheme(store.prefs); if (store.d) { thumbs.clear(); refresh(); } onLook?.(); });
 

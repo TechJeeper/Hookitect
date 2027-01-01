@@ -148,6 +148,8 @@ function places(t, no) {
   if (no) t = t.replace(OF, (m, mid, n) => { const k = COUNTS[n] || +n; return no - k > 1 && no - k <= MAX_DOWN ? go(mid, no - k) : m; });
   t = t.replace(/\b(?:in|into|around) (?:the )?(?:(?:first|second|next|last|same|previous(?:ly)?) )?(?:(\d+|two|three) )?skipped (?:sts?|stitch(?:es)?|sc|dc|hdc|tr|chs?)\b/g, (m, k) => ` in next ${k ? `${COUNTS[k] || k} ` : ''}st ATSK `);
   t = t.replace(/\b(?:in|into|around) (?:the )?previous (?:post )?(?:sts?|stitch|(?:fp|bp)?(?:sc|hdc|dc|tr))\b(?: \(that [^)]*\))?/g, ' in next st ATPREV ');
+  // "1 hdc between the 2 puffs", after working into the first of them: an extra stitch in the gap
+  t = t.replace(/\b(in (?:the )?next (puff|bobble|popcorn|cluster|shell|group)s?(?: ?sts?)?[,;]? *(?:and )?1 (?:sc|hdc|dc|tr)) between (?:the |these |those )?(?:2|two) \2s?(?: ?sts?)?/g, '$1 in next st ATGAP');
   t = t.replace(/[[(]\s*work(?:ing)? in front of [^()[\]]*[)\]]/g, ' ');
   return /\bAT\d/.test(t) ? t.replace(/((?:[[(]\s*)?)\b(work(?:ing|ed)? (behind|in front of))\b/g, (m, a, b, c) => ` ${c === 'behind' ? 'BACK' : 'FRONT'} ${a}${b}`) : t;
 }
@@ -348,7 +350,7 @@ function parseRow(src, made, prevGap = 1) {
   const seq = depth => {
     const out = []; let hold = null, prev = null;
     let into = null, cur = null; const push = t0 => { let t = into && t0.s !== 'ch' && !t0.at ? { ...t0, at: into } : t0; if (cur && !t.p && !/^(?:ch|sk|picot)$/.test(t.s)) t = t.g ? { ...t, g: t.g.map(x => (x.s === 'sk' ? x : { ...x, p: cur })) } : { ...t, p: { ...cur } }; const q = out.at(-1); if (q && !q.g && !t.g && q.s === t.s && q.at === t.at && same(q.p, t.p) && q.n && t.n) q.n += t.n; else out.push(t); };
-    const mark = () => { const m = /^AT(SK|PREV|\d+)([a-z]{2})?$/.exec(T[i] || ''); if (!m) return null; i++; if (m[1] === 'PREV') return { o: 2, u: 0 }; return m[1] === 'SK' ? { skipped: true } : { d: +m[1], ...(m[2] ? { w: m[2] } : {}), ...(behind ? { z: 1 } : {}) }; };
+    const mark = () => { const m = /^AT(SK|PREV|GAP|\d+)([a-z]{2})?$/.exec(T[i] || ''); if (!m) return null; i++; if (m[1] === 'PREV') return { o: 2, u: 0 }; if (m[1] === 'GAP') return { u: 0 }; return m[1] === 'SK' ? { skipped: true } : { d: +m[1], ...(m[2] ? { w: m[2] } : {}), ...(behind ? { z: 1 } : {}) }; };
     const uses = t => (t.g ? t.g.reduce((a, x) => a + uses(x), 0) * (t.n || 1) : (t.p?.u ?? BUILTIN.get(t.s)?.use ?? 1) * (t.n || 1));
     const put = (s0, n, p, pl = null) => {
       if (pl?.skipped) { // back to a stitch passed over earlier in this row, or else in the row before
@@ -408,7 +410,7 @@ function parseRow(src, made, prevGap = 1) {
         if (st && !(prev && p.each && p.end)) hold = p; else if (prev) put(prev.s, prev.n, p, p.pl); continue;
       }
       if (w === 'BACK' || w === 'FRONT') { behind = w === 'BACK'; i++; continue; }
-      if (/^AT(?:SK|PREV|\d)/.test(w)) { i++; continue; }
+      if (/^AT(?:SK|PREV|GAP|\d)/.test(w)) { i++; continue; }
       if (/^HOOK\d/.test(w)) { info.hook = +w.slice(4); i++; continue; }
       if (w === 'END' || w === 'around' || w === 'across') { i++; const q = out.at(-1); if (q && !out.some(t => !t.n)) q.n = q.g || q.n === 1 ? 0 : q.n; continue; }
       let n = num(w); if (n !== null) { i++; while (T[i] === 'more' || T[i] === 'normal') i++; if (!isSt(T[i] || '')) { info.unk.push(w); continue; } }
@@ -502,7 +504,7 @@ const mainOf = toks => { const n = {}, add = (t, k) => { if (t.g) return t.g.for
 const clone = t => structuredClone(t);
 
 // ---------- the whole pattern ----------
-const STOP = /^\W*(?:abbreviations?|materials?|materialer|instructions?|patterns?|pattern info.*|gauges?|tension|sizes?|finished size|finishing|assembly|assembling.*|notes?|tips?|info.*|important.*|skill.*|page|questions.*|special (?:stitch|tech).*|yarn.*|hooks?|colou?rs?(?: used)?|measurements?|shaping|shape\b.*|you (?:will )?need.*|enjoy.*|video.*|how to.*|step.*|chart.*|key|diagram.*|say goodbye.*|happy.*|buy.*|hashtags.*|crochet|easy|beginner|intermediate|adult.*only|next|and|of|terms.*|tools.*|general.*|about.*|description.*|.*skill level.*|(?:crochet |worked )?in (?:the )?(?:rows|rounds?)\b.*|crochet in .*|(?:bernat|lily|red heart|caron|patons)\b.*|(?:photo |video )?tutorial.*|version .*|guide|pattern\W.*|round \d+|row \d+|(?:next|last|first) (?:row|round|rnd).*|shop kit.*|.*\d+ balls?\b.*|.*\b(?:ombres?|solids)\b.*|[a-z]{2,4}\d{3,}.*|\w+: .*|make a magic ring.*|work .*|please note.*|stitch markers?|sku.*|cont .*|proceed.*|sizes?\/.*|x®.*|main|(?:\w+ ){0,3}notes?|tapestry needle.*|.*(?:back|front) loops? only.*|scheme \d+.*|usage|important.*|ombres.*|rs of.*|set up .*|\d+\w\w rows?.*|from .*|continue.*|.*pattern)\W*$/i;
+const STOP = /^\W*(?:(?:[\w-]+ ){0,4}(?:stitch|crochet)|abbreviations?|materials?(?: needed| used| list| required)?|materialer|instructions?|patterns?|pattern info.*|gauges?|tension|sizes?|finished size|finishing|assembly|assembling.*|notes?|tips?|info.*|important.*|skill.*|page|questions.*|special (?:stitch|tech).*|yarn.*|hooks?|colou?rs?(?: used)?|measurements?|shaping|shape\b.*|you (?:will )?need.*|enjoy.*|video.*|how to.*|step.*|chart.*|key|diagram.*|say goodbye.*|happy.*|buy.*|hashtags.*|crochet|easy|beginner|intermediate|adult.*only|next|and|of|terms.*|tools.*|general.*|about.*|description.*|.*skill level.*|(?:crochet |worked )?in (?:the )?(?:rows|rounds?)\b.*|crochet in .*|(?:bernat|lily|red heart|caron|patons)\b.*|(?:photo |video )?tutorial.*|version .*|guide|pattern\W.*|round \d+|row \d+|(?:next|last|first) (?:row|round|rnd).*|shop kit.*|.*\d+ balls?\b.*|.*\b(?:ombres?|solids)\b.*|[a-z]{2,4}\d{3,}.*|\w+: .*|make a magic ring.*|work .*|please note.*|stitch markers?|sku.*|cont .*|proceed.*|sizes?\/.*|x®.*|main|(?:\w+ ){0,3}notes?|tapestry needle.*|.*(?:back|front) loops? only.*|scheme \d+.*|usage|important.*|ombres.*|rs of.*|set up .*|\d+\w\w rows?.*|from .*|continue.*|.*pattern)\W*$/i;
 const NOTPART = /^(?:fasten|sew|weave|cut|stuff|fold|join|repeat|rep|turn|continue|cont|work|place|insert|attach|pull|with (?:rs|ws|right|wrong)|note|see|begin|start|leave|add|fill|change|do not|don't|now|finish|break|using|finally|use|make sure|for |the |this |you |if |when |place|remember|these|all sizes|both sizes|size |sizes |with |skip |miss |row |repeat|work |once |after |on |to |at |in |from |approx|alternat)/i;
 const MAKE = /\(?\s*-?\s*(?:make|crochet|x|work)\s*:?\s*(\d+|two|three|four|five|six|both)\b(?:\s*(?:pcs|pieces|of (?:these|them)))?\s*\)?|\(?\b(\d+)\s*(?:x|pcs|pieces?|details?|times)\b\s*\)?/i;
 function heading(line) {
@@ -607,7 +609,7 @@ function readText(text, { size = 0, name = '', on = null } = {}) {
     if (only) { if (/^(?:all|both)/i.test(only[1])) { block = null; off = false; cur = null; line = line.slice(only[0].length); } else if (/only|size/i.test(only[0]) && only[2]) { const ids = names.map((n, i) => (only[2].includes(n) ? i : -1)).filter(i => i >= 0); block = ids.length ? ids : null; off = !!block && !block.includes(size); cur = null; line = line.slice(only[0].length); } if (!line) { continue; } }
     // "(make 2)" under the heading, and a line that only names a yarn
     if (lastHead && !lastHead.stop && !cur && since > 1) { const m = /^\W*(?:make|crochet|work)\s*:?\s+(\d{1,3}|two|three|four|five|six|seven|eight|nine|ten|twelve|both)\b(?! ?(?:sc|dc|hdc|ch|st|row|r(?:ou)?nd))[^.\n]{0,24}\W*$/i.exec(line); if (m && lastHead.make === 1 && lastHead !== part?.head) { lastHead.make = +m[1] || (/both/i.test(m[1]) ? 2 : NUMBER[m[1].toLowerCase()]) || 1; continue; } }
-    { const m = OWNHUE.exec(line), key = m && hueKey(m[2], !!m[1]); if (key && !STITCHY.test(line)) { hue = key; continue; } }
+    { const m = OWNHUE.exec(line), key = m && hueKey(m[2], !!m[1]); if (key && !STITCHY.test(line)) { if (cur && !cur.text.trim()) cur.hue = key; else hue = key; continue; } }
     // "... between / rnds 18 - 19, 7 sts apart": the end of a sentence that began on the line above
     const midway = /^\W*(?:rounds?|rnds?|rows?)\b/.test(line) && /\b(?:between|of|to|from|on|in|at|and|until|after|before|over|around|through|by|for|with|last|next|previous|the|these|repeat|rep|as|past|during)\s*$/i.test(lines[li - 1] || '');
     const lab = midway ? null : labelOf(line), num = lab && !lab.next, body = lab ? lab.rest : '';
@@ -908,6 +910,8 @@ function paint(key, i, all) {
   const shade = /^C(\d)$/.exec(key), of = shade && /\bshades? of (?:the )?([a-z]+)\b/gi; if (of) { let m, hue = null; while (!hue && (m = of.exec(all))) if (Object.hasOwn(HUES, m[1].toLowerCase())) hue = m[1].toLowerCase(); if (hue) { const n = (+shade[1] - 1) % 3, to = ['#ffffff', '', '#000000'][n], h = HUES[hue], mix = to ? '#' + [1, 3, 5].map(k => Math.round(parseInt(h.slice(k, k + 2), 16) * 0.72 + parseInt(to.slice(k, k + 2), 16) * 0.28).toString(16).padStart(2, '0')).join('') : h; return { name: `${hue[0].toUpperCase()}${hue.slice(1)} (${key})`, hex: mix }; } return { name: `Color ${key}`, hex: SPARE[(i + 3) % SPARE.length] }; }
   if (key === 'main') return { name: 'Main yarn', hex: '#fff1da' };
   const near = /^(?:MC|CC|[A-H])$/.test(key) ? new RegExp(`(?:Contrast |Main Color |colou?r )?\\(?\\b${key}\\)?\\s*[:=)-]?\\s*\\(?([A-Z][A-Za-z' ]{2,22})`).exec(all)?.[1] : /^\d+$/.test(key) ? (new RegExp(`\\b${key}[ ,:-]+(?!(?:sc|dc|hdc|sts?|ch|rows?|rounds?)\\b)([A-Za-z][A-Za-z ]{2,20})`, 'i').exec(all) || new RegExp(`(?!(?:colou?r|no|to|with)\\b)\\b([A-Z][A-Za-z ]{2,20})[ (,-]+${key}\\b`).exec(all))?.[1] : key;
+  // "chain 1 to close the puff" does not name color 1
+  if (/^\d$/.test(key) && near && !Object.keys(HUES).some(h => near.toLowerCase().includes(h)) && !new RegExp(`^\\W*(?:colou?r |yarn )?${key}\\W{1,4}${near.trim()}`, 'im').test(all)) return { name: `Color ${key}`, hex: ["#2f78d0", "#fff1da", "#5f8f4e", "#7d45a8", "#35c2c4", "#8a5a3b"][i % 6] };
   const hue = near && Object.keys(HUES).find(h => near.toLowerCase().includes(h)); return { name: (hue ? `${/^[A-Z]/.test(key) || /^\d/.test(key) ? `${hue[0].toUpperCase()}${hue.slice(1)} (${key})` : key[0].toUpperCase() + key.slice(1)}` : /^[a-z]{3}/.test(key) ? key[0].toUpperCase() + key.slice(1) : near && /^\d/.test(key) ? `${near.trim()} (${key})` : `Color ${key}`).slice(0, 24), hex: hue ? HUES[hue] : SPARE[i % SPARE.length] };
 }
 

@@ -527,3 +527,9 @@ test('chains at a corner join the stitches beside them, even in a round with tal
   const c = compilePart({ form: 'square', mode: 'round', start: { type: 'ring', n: 12 }, rows: [{ x: 1, c: 0, seq: parseSeq('[3 dc, 2 ch] x4', lookupFor(sm)) }, { x: 1, c: 0, seq: parseSeq('[corner, 3 dc] *', lookupFor(sm)) }, { x: 1, c: 0, seq: parseSeq('[sc-corner, 2 sc, dc, 4 sc] *', lookupFor(sm)) }] }, sm), legs = c.rows[3].legs;
   const ch = legs.findIndex(l => l.base === 'ch'); assert.ok(ch > 0); assert.equal(legs[ch].t, legs[ch - 1].t); assert.ok(legs[ch].t < 1); assert.equal(c.rows[2].legs.find(l => l.base === 'ch').t, 1);
 });
+
+test('a puff square with a stitch in the gap between puffs, and a color on the line under its round', () => {
+  const r = readPattern('Sunny Square\n\nMaterials needed:\nDK yarn\n\nPuff Stitch:\nYarn over and pull up a loop 4 times, chain 1 to close the puff.\n\nTo start: With Color 1 ch 4, join with a slst to form a ring\n\nRound 1:\nCh 1, 2 puff st into the ring, ch 3, 2 puff st into the ring, ch 3, 2 puff st into the ring, ch 3, 2 puff st into the ring, ch 3, join\n\nRound 2:\nJoin Color 2 to any corner\n*2 hdc, ch 2, 2 hdc in ch 3 corner sp, 1 hdc in next puff st, 1 hdc between the 2 puff sts, 1 hdc in next puff st* repeat *to* to end, join\n(28 hdc, 4 ch 2 sp)');
+  const p = r.parts[0]; assert.equal(p.name, 'Sunny Square'); assert.deepEqual(p.rows.map(x => [x.status, x.sts]), [['ok', 8], ['ok', 28]]);
+  assert.deepEqual(r.colors.map(c => c.name), ['Color 1', 'Color 2']); assert.notEqual(p.rows[0].c, p.rows[1].c); assert.notEqual(r.colors[0].hex, r.colors[1].hex);
+});

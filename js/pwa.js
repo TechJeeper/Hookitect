@@ -1,6 +1,9 @@
 // Installing, updating and keeping saved designs safe.
 import { $, h, svg, dialog, toast } from './ui.js';
 
+// Shown under Settings. scripts/build-site.sh writes the date and commit in here on every deploy.
+export const VERSION = 'local copy';
+
 const DOWN = 'M12 4v11M7 11l5 5 5-5M5 20h14';
 const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
